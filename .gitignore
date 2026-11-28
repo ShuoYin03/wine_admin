@@ -35,3 +35,5 @@ overall.py
 Thumbs.db
 .bm25_cache/
 node_modules/
+# Shared proxy pool cache (contains proxy credentials)
+wine_spider/proxy_state/

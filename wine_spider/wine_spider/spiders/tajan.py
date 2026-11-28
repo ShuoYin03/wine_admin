@@ -25,51 +25,22 @@ from wine_spider.helpers import (
     TajanLotDetailParser,
 )
 
+from wine_spider.helpers.tajan.curl_cffi_profile import split_proxy_entries
+from shared.proxy import parse_proxy_entry
+
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
 
 
 def parse_tajan_proxy_entry(entry: str) -> dict:
-    entry = (entry or "").strip()
-    if not entry:
-        raise ValueError("Empty Tajan proxy entry")
-
-    if "://" in entry:
-        parsed = urlsplit(entry)
-        if not parsed.hostname or not parsed.port:
-            raise ValueError(f"Invalid Tajan proxy URL: {entry!r}")
-        proxy = {"server": f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"}
-        if parsed.username:
-            proxy["username"] = unquote(parsed.username)
-        if parsed.password:
-            proxy["password"] = unquote(parsed.password)
-        return proxy
-
-    parts = entry.split(":", 3)
-    if len(parts) not in (2, 4):
-        raise ValueError(f"Invalid Tajan proxy entry: {entry!r}")
-
-    host, port = parts[0].strip(), parts[1].strip()
-    if not host or not port:
-        raise ValueError(f"Invalid Tajan proxy host/port: {entry!r}")
-
-    proxy = {"server": f"http://{host}:{port}"}
-    if len(parts) == 4:
-        proxy["username"] = parts[2]
-        proxy["password"] = parts[3]
-    return proxy
+    """Playwright proxy dict for one entry (parsing lives in shared.proxy)."""
+    return parse_proxy_entry(entry).playwright
 
 
 def build_tajan_proxy_contexts(raw_proxies: str | None = None) -> dict:
-    raw_proxies = os.getenv("TAJAN_PROXY_URLS", "") if raw_proxies is None else raw_proxies
-    entries = [
-        entry.strip()
-        for entry in re.split(r"[\s,]+", raw_proxies or "")
-        if entry.strip()
-    ]
     return {
         f"tajan_proxy_{index}": {"proxy": parse_tajan_proxy_entry(entry)}
-        for index, entry in enumerate(entries)
+        for index, entry in enumerate(split_proxy_entries(raw_proxies))
     }
 
 

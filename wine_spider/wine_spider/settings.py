@@ -21,7 +21,11 @@ AUTOTHROTTLE_TARGET_CONCURRENCY = 16
 DOWNLOADER_MIDDLEWARES = {
    'wine_spider.middlewares.playwright_resource_blocker_middleware.PlaywrightResourceBlockerMiddleware': 200,
    'wine_spider.middlewares.request_timing_middleware.RequestTimingMiddleware': 100,
+   # Shared proxy pool; inactive unless a spider sets PROXY_POOL_ENABLED = True.
+   'wine_spider.middlewares.proxy_middleware.ProxyPoolMiddleware': 350,
 }
+
+PROXY_POOL_ENABLED = False
 
 DOWNLOAD_HANDLERS = {
     "http": "scrapy_playwright.handler.ScrapyPlaywrightDownloadHandler",
