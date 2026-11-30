@@ -535,6 +535,19 @@ def test_run_together_pdf_text_is_split_into_lots():
     assert [price(line) for line in lines] == [None, 366, 732, 2684]
 
 
+def test_lot_glued_to_page_header_is_split_off():
+    from wine_spider.helpers import iter_result_lines
+    from wine_spider.spiders.baghera import BagheraSpider as S
+    text = ("297 Bouchard Père & Fils, La Romanée 1976 17’080The ultimate collection\n"
+            "sale results — April 18, 2021 Hotel Beau-Rivage, GenevaSale totals are hammer price plus "
+            "buyer’s premium and are reported net of applicable taxes and fees.298 Bouchard Père & Fils, "
+            "La Romanée 1976 17’080\n299 Bouchard Père & Fils, La Romanée 1976 17’080")
+    lines = list(iter_result_lines(text, {"297", "298", "299"}))
+    price = S.__new__(S).extract_pdf_line_price
+    assert [line.split()[0] for line in lines] == ["297", "298", "299"]
+    assert [price(line) for line in lines] == [17080, 17080, 17080]
+
+
 def test_listing_lot_starts_with_explicit_nulls_so_recrawls_clear_stale_values():
     spider = BagheraSpider.__new__(BagheraSpider)
     spider.baghera_client = BagheraClient()

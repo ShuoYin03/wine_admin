@@ -108,6 +108,7 @@ _RUN_TOGETHER_LOT_END = re.compile(
     r"(?i:unsold)(?=\d{1,4}[A-Z\"“])"         # "...2015Unsold2Winegut"
     r"|(?<=\.\d{2})(?=\d{1,4}[A-Z\"“])"       # "...2015366.003Weingut"
     r"|(?<=RESULT \([A-Z]{3}\))(?=\d{1,4}[A-Z\"“])"  # header "RESULT (SGD)1Assortment"
+    r"|(?<=taxes and fees\.)(?=\d{1,4}\s)"     # page header "...taxes and fees.298 Bouchard ..."
 )
 _LOT_NUMBER_GLUED_TO_TEXT = re.compile(r"(?m)^(\d{1,4})(?=[A-Z\"“])")
 
