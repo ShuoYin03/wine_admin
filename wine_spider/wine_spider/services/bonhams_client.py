@@ -16,7 +16,15 @@ from wine_spider.helpers import (
     BonhamsLotParser,
     region_to_country,
 )
-from wine_spider.helpers.bonhams.quantity_line import parse_lot_quantities, stated_bottle_size_ml
+from wine_spider.helpers.bonhams.quantity_line import (
+    JEROBOAM_UNITS,
+    jeroboam_size_ml,
+    parse_lot_quantities,
+    stated_bottle_size_ml,
+)
+
+WINE_DEPARTMENTS = frozenset({"Wine", "Whisky", "Wine & Spirits"})
+
 
 class BonhamsClient:
     def __init__(self):
@@ -117,6 +125,11 @@ class BonhamsClient:
         documents = response['results'][0]['hits']
         for document in documents:
             document = document.get("document")
+            department = (document.get("department") or {}).get("name")
+            # "Wine & Whisky" sales also carry furniture, art, handbags...; only these
+            # departments are drink. No department: the old default, kept.
+            if department and department not in WINE_DEPARTMENTS:
+                continue
 
             lot_item = LotItem()
             lot_item['auction_id'] = document.get("auctionId")
@@ -140,7 +153,9 @@ class BonhamsClient:
             quantity_parts = parse_lot_quantities(document.get("title"), document.get("catalogDesc"))
             # The catalogue's closing quantity line is the lot total ("1 magnum & 21 bottles");
             # titles are often cut short or only give "(12)", so they are the fallback.
-            lot_item['volume'], lot_item['unit'] = self.volume_from_parts(quantity_parts)
+            lot_item['volume'], lot_item['unit'] = self.volume_from_parts(
+                quantity_parts, jeroboam_ml=jeroboam_size_ml(document.get("catalogDesc"))
+            )
             # "1 bottle" with "700ml" in the text: the stated size beats the 750ml default
             bottle_size = stated_bottle_size_ml(document.get("catalogDesc"))
             if bottle_size and quantity_parts and all(unit in ("bottle", "bottles") for _, unit in quantity_parts):
@@ -197,11 +212,11 @@ class BonhamsClient:
             return None
         return f"{self.base_url}/auction/{auction_id}/lot/{lot_id}/{slug}/"
 
-    def volume_from_parts(self, parts: list) -> tuple:
+    def volume_from_parts(self, parts: list, jeroboam_ml: int | None = None) -> tuple:
         """(total ml, bottle count) from [(count, unit word)], or (None, None) if a unit is unknown."""
         volume = 0
         for count, unit in parts:
-            per_unit = convert_to_volume(unit)
+            per_unit = jeroboam_ml if jeroboam_ml and unit in JEROBOAM_UNITS else convert_to_volume(unit)
             if per_unit is None:
                 return None, None
             volume += count * per_unit

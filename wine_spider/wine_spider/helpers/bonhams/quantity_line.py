@@ -11,8 +11,17 @@ import re
 from wine_spider.helpers.bonhams.lot_parser import unique_lot_descriptions
 from wine_spider.helpers.static import VOLUME_IDENTIFIER
 
+# Measures are not containers: "70 cl. 40% volume" is a bottle size, not 70 items.
+_MEASURE_WORDS = {
+    "ml", "cl", "l", "lit", "liter", "liters", "litr", "litre", "litres", "litrs", "ltr",
+    "oz", "ounces", "gallon", "gallons", "half-gallon", "half-gallons", "pint", "pints",
+    "half-pint", "half-pints", "qt", "quart", "quarts",
+}
 _UNIT_WORDS = sorted(
-    (unit for unit in VOLUME_IDENTIFIER if re.fullmatch(r"[a-z][a-z -]*", unit)),
+    (
+        unit for unit in VOLUME_IDENTIFIER
+        if re.fullmatch(r"[a-z][a-z -]*", unit) and unit not in _MEASURE_WORDS
+    ),
     key=len,
     reverse=True,
 )
@@ -94,7 +103,41 @@ def stated_bottle_size_ml(catalog_desc):
         round(float(number) * _ML_PER.get(unit.lower(), 1000))
         for number, unit in _STATED_SIZE.findall(re.sub(r"<[^>]+>", " ", catalog_desc or ""))
     }
+    # "Accompanied by a 50ml miniature": a miniature beside the bottle is not its size
+    sizes = {size for size in sizes if size >= 100}
     return sizes.pop() if len(sizes) == 1 else None
+
+
+_JEROBOAM_STATED = re.compile(
+    r"jeroboams?\s*\(\s*(\d+(?:\.\d+)?)\s*(ml|cl|l|litres?|liters?|ltr)\b", re.IGNORECASE
+)
+_BORDEAUX_APPELLATIONS = re.compile(
+    r"\b(?:bordeaux|claret|pauillac|margaux|pomerol|lalande-de-pomerol|graves|pessac|sauternes|barsac|"
+    r"m[eé]doc|fronsac|(?:saint|st\.?)[ -](?:[eé]milion|julien|est[eè]phe))\b",
+    re.IGNORECASE,
+)
+_CHAMPAGNE_OR_BURGUNDY = re.compile(
+    r"\b(?:champagne|burgundy|bourgogne|c[oô]te d'or|c[oô]te de (?:nuits|beaune)|chablis|beaune|"
+    r"nuits|gevrey|chambolle|vosne|meursault|puligny|chassagne|montrachet|corton|pommard|volnay)\b",
+    re.IGNORECASE,
+)
+JEROBOAM_UNITS = ("jeroboam", "jeroboams")
+
+
+def jeroboam_size_ml(catalog_desc):
+    """A jeroboam is 3L in Champagne/Burgundy but 4.5L in Bordeaux.
+
+    The size the catalogue states ("1 jeroboam (5 litres)") wins; otherwise Bordeaux-only
+    lots get 4500ml and everything else (Champagne, Burgundy, unknown, mixed) 3000ml.
+    """
+    text = re.sub(r"<[^>]+>", " ", catalog_desc or "")
+    stated = _JEROBOAM_STATED.search(text)
+    if stated:
+        number, unit = stated.groups()
+        return round(float(number) * _ML_PER.get(unit.lower(), 1000))
+    if _BORDEAUX_APPELLATIONS.search(text) and not _CHAMPAGNE_OR_BURGUNDY.search(text):
+        return 4500
+    return 3000
 
 
 def parse_quantity_line(catalog_desc):

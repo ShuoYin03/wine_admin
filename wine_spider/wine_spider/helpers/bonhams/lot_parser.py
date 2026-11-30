@@ -44,7 +44,8 @@ class BonhamsLotParser:
     _vintage_re = re.compile(r"\b(?:18|19|20)\d{2}\b")
     _volume_bracket_re = re.compile(r"\([^()]*\)")
     _catalog_component_re = re.compile(
-        r"<B>(?P<title>.*?)</B>\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
+        # "<B>Name</B>(1)<I>..." : the count/format bracket may sit between the bold and italic parts
+        r"<B>(?P<title>.*?)</B>\s*(?P<bracket>\([^()<]*\))?\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
         re.IGNORECASE | re.DOTALL,
     )
     _wine_list_separator_re = re.compile(r"(?<=\))\s*;\s*")
@@ -151,7 +152,7 @@ class BonhamsLotParser:
         catalog_desc = unique_lot_descriptions(catalog_desc)
         components = []
         for match in self._catalog_component_re.finditer(catalog_desc):
-            title = self._html_text(match.group("title"))
+            title = self._html_text(f"{match.group('title')} {match.group('bracket') or ''}")
             details = match.group("details") or ""
             region_match = self._region_re.search(details)
             region = self._clean_text(region_match.group("region")) if region_match else None

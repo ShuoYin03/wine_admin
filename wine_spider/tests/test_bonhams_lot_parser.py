@@ -307,3 +307,64 @@ def test_stated_bottle_size_beats_750ml_default():
     )
     lot, _ = BonhamsClient().parse_lot_api_response(response)[0]
     assert (lot["volume"], lot["unit"]) == (700, 1)
+
+
+@pytest.mark.parametrize(
+    "catalog_desc, expected_ml",
+    [
+        ("<B>Chateau Siran 1988 </B>(1 jeroboam)<I><br />Margaux</I><br />1 jeroboam (5 litres)", 5000),
+        ("<B>Chateau Mouton Rothschild 1998</B><I><br />Pauillac 1er Grand Cru Classe</I><br />1 jeroboam iwc", 4500),
+        ("<B>Chateau Angelus 2000</B><I><br />St Emilion 1er Grand Cru Classe</I><br />1 jeroboam", 4500),
+        ("<B>Dom Perignon 1996</B><I><br />Champagne</I><br />1 jeroboam", 3000),
+        ("<B>Corton-Charlemagne 2005</B><I><br />Burgundy</I><br />1 jeroboam", 3000),
+        ("<B>Ridge Monte Bello 1995</B><I><br />Santa Cruz Mountains</I><br />1 jeroboam", 3000),
+        ("<B>Pauillac X</B> & <B>Meursault Y</B><br />2 jeroboams", 3000),
+    ],
+)
+def test_jeroboam_size_from_stated_size_then_region(catalog_desc, expected_ml):
+    from wine_spider.helpers.bonhams.quantity_line import jeroboam_size_ml
+
+    assert jeroboam_size_ml(catalog_desc) == expected_ml
+
+
+def test_bordeaux_jeroboam_lot_volume():
+    response = _lot_response(
+        title="Chateau Mouton Rothschild 1998 (1 jeroboam)",
+        catalogDesc='<div class="LotDesc"><B>Chateau Mouton Rothschild 1998</B><I><br />'
+        "Pauillac 1er Grand Cru Classe</I><br />1 jeroboam iwc</div>",
+    )
+    lot, _ = BonhamsClient().parse_lot_api_response(response)[0]
+    assert (lot["volume"], lot["unit"]) == (4500, 1)
+
+
+def test_count_between_bold_and_italic_still_splits_wines():
+    components = BonhamsLotParser().parse_components(
+        "Bruichladdich Single Islay Malt (1)Glen Ord Single Malt 12 YO (1)",
+        '<div class="LotDesc"><B>Bruichladdich Single Islay Malt</B>(1)<I><br />70 proof</I><br />(low mid shoulder)'
+        "<br /><B>Glen Ord Single Malt 12 YO</B>(1)<I><br />John Dewar &amp; Sons Ltd 70cl  40</I><br /></div>",
+    )
+    assert [c.producer for c in components] == ["Bruichladdich Single Islay Malt", "Glen Ord Single Malt 12 YO"]
+
+
+@pytest.mark.parametrize(
+    "department, kept",
+    [({"name": "Wine"}, True), ({"name": "Whisky"}, True), ({"name": "Wine & Spirits"}, True),
+     (None, True), ({"name": "Furniture (English & European)"}, False), ({"name": "Asian Art"}, False)],
+)
+def test_only_drink_departments_are_kept(department, kept):
+    lots = BonhamsClient().parse_lot_api_response(_lot_response(department=department))
+    assert bool(lots) is kept
+
+
+def test_bottle_size_line_is_not_a_quantity():
+    from wine_spider.helpers.bonhams.quantity_line import parse_quantity_line
+
+    assert parse_quantity_line('<div class="LotDesc"><B>Ord</B><I></I><br />70 cl. 40% volume</div>') == []
+
+
+def test_miniature_does_not_hide_the_bottle_size():
+    from wine_spider.helpers.bonhams.quantity_line import stated_bottle_size_ml
+
+    assert stated_bottle_size_ml(
+        "Accompanied by a 50ml miniture and crystal tumbler. Level: into neck. 700ml. Single Malt<br />1 bottle"
+    ) == 700
