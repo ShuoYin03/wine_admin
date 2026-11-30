@@ -167,6 +167,21 @@ class WineAuctioneerSpider(BaseAuctionSpider):
     ]
 
     def start_requests(self):
+        # Re-fetch specific lots ("auction_id<TAB>lot_url" per line), e.g. lots no longer on a listing.
+        lot_file = os.getenv("WINEAUCTIONEER_LOT_URLS_FILE")
+        if lot_file:
+            with open(lot_file, encoding="utf-8") as fh:
+                for line in fh:
+                    auction_id, _, url = line.strip().partition("\t")
+                    if url:
+                        yield scrapy.Request(
+                            url,
+                            self.parse_lot,
+                            headers=navigation_headers(BASE_URL),
+                            meta={"auction_id": auction_id, **self.browser_meta(referer=BASE_URL)},
+                            dont_filter=True,
+                        )
+            return
         for url in self.start_urls:
             yield scrapy.Request(
                 url,

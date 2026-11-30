@@ -34,8 +34,9 @@ from .tajan.lot_detail_parser import TajanLotDetailParser, TajanLotDetailParseRe
 
 from .sylvies.pdf_parser import parse_pdf
 
+from .baghera.auction_info import build_auction_external_id, normalize_baghera_vintage, parse_auction_city
 from .baghera.filter_helper import filter_to_params
-from .baghera.pdf_extract import extract_lot_part
+from .baghera.pdf_extract import extract_lot_part, is_unsold_line, iter_result_lines
 
 from .bonhams.volume_parser import parse_all_valid_quantity_volume, extract_all_volume_units
 from .bonhams.multi_lot_spliter import split_title_by_valid_brackets
@@ -90,6 +91,11 @@ __all__ = [
     'filter_to_params',
     'unit_format_to_volume',
     'extract_lot_part',
+    'is_unsold_line',
+    'iter_result_lines',
+    'build_auction_external_id',
+    'parse_auction_city',
+    'normalize_baghera_vintage',
     'parse_all_valid_quantity_volume',
     'extract_all_volume_units',
     'split_title_by_valid_brackets',

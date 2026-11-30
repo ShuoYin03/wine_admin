@@ -11,6 +11,7 @@ from scrapy.http import HtmlResponse, Request, TextResponse
 from wine_spider.items import AuctionItem
 from wine_spider.spiders.base_auction_spider import BaseAuctionSpider
 from wine_spider.spiders.baghera import BagheraSpider
+from wine_spider.services.baghera_client import BagheraClient
 from wine_spider.spiders.bonhams import BonhamsSpider
 from wine_spider.spiders.christies import ChristiesSpider
 from wine_spider.spiders.steinfels import SteinfelsSpider
@@ -354,7 +355,8 @@ class MissingAuctionFilteringTests(unittest.TestCase):
 
     def test_baghera_backfill_auction_ids_skips_non_target_auction(self):
         spider = BagheraSpider.__new__(BagheraSpider)
-        spider.backfill_auction_ids = {"#target"}
+        spider.baghera_client = BagheraClient()
+        spider.backfill_auction_ids = {"baghera_999"}  # ids are catalogue-based; this page is voir/177
         spider.check_auction_exists = Mock()
         html = """
         <ul class="infos text-uppercase">
@@ -563,14 +565,11 @@ class MissingAuctionFilteringTests(unittest.TestCase):
             auction_request.headers["referer"].decode(),
             "https://wineauctioneer.com/wine-auctions",
         )
-        self.assertEqual(
-            auction_request.meta["playwright_page_goto_kwargs"]["referer"],
-            "https://wineauctioneer.com/wine-auctions",
-        )
+        self.assertTrue(auction_request.meta["curl_cffi"])  # default transport (no browser)
         self.assertEqual(auction_request.headers["sec-fetch-site"].decode(), "same-origin")
         self.assertEqual(auction_request.headers["sec-fetch-mode"].decode(), "navigate")
 
-    def test_wineauctioneer_lot_requests_use_auction_page_as_playwright_referer(self):
+    def test_wineauctioneer_lot_requests_use_auction_page_as_referer(self):
         spider = WineAuctioneerSpider()
         spider.auction_client = Mock()
         spider.check_auction_exists = Mock(return_value=False)
@@ -595,9 +594,10 @@ class MissingAuctionFilteringTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            lot_request.meta["playwright_page_goto_kwargs"]["referer"],
+            lot_request.headers["referer"].decode(),
             "https://wineauctioneer.com/wine-auctions/january-wine-auction/lots",
         )
+        self.assertTrue(lot_request.meta["curl_cffi"])
 
     def test_wineauctioneer_parse_does_not_loop_listing_pagination(self):
         spider = WineAuctioneerSpider()
