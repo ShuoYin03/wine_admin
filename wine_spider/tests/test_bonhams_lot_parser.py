@@ -268,3 +268,42 @@ def test_json_looking_catalogue_text_is_parsed_as_html():
         "<B>Mixed Chateau Palmer</B><I></I><br /><b>1994</b> 1 bottle<br /><b>1992</b> 1 bottle<br /><br />2 bottles",
     )
     assert components
+
+
+def test_wine_list_in_one_bold_line_gives_one_detail_per_wine():
+    components = BonhamsLotParser().parse_components(
+        "Nuits St. Georges 2002 (4) Nuits St. Georges 2000 (2)",
+        '<div class="LotDesc"><B>2002 Nuits St. Georges, Les St. Georges, H. Gouges (4 Bottles);'
+        "2000 Nuits St. Georges, Les St. Georges, H. Gouges (2 Bottles)</b><i></i></div>",
+    )
+    assert [c.vintage for c in components] == ["2002", "2000"]
+
+
+def test_catalogue_printed_twice_is_counted_once():
+    block = (
+        '<div class="LotDesc"><B>Chateau Calon-Segur 2008 </B><I><br />St Estephe</I>'
+        "<br />1 dozen bottles owc</div>"
+    )
+    response = _lot_response(title="Chateau Calon-Segur 2008 (12)", catalogDesc=block + "\n" + block)
+    lot, details = BonhamsClient().parse_lot_api_response(response)[0]
+    assert len(details) == 1
+    assert (lot["volume"], lot["unit"]) == (9000, 12)
+
+
+def test_aside_in_quantity_line_does_not_end_it():
+    from wine_spider.helpers.bonhams.quantity_line import parse_quantity_line
+
+    assert parse_quantity_line("1 jeroboam (5 litres) & 15 bottles 1owc/1iwc") == [
+        (1, "jeroboam"),
+        (15, "bottles"),
+    ]
+
+
+def test_stated_bottle_size_beats_750ml_default():
+    response = _lot_response(
+        title="The Macallan-Blue Label- 30 year old",
+        catalogDesc='<div class="LotDesc"><B> The Macallan 30 year old</B><I></I>Level: into neck. 700ml. '
+        "Single Malt, 43% volume<br />1 bottle</div>",
+    )
+    lot, _ = BonhamsClient().parse_lot_api_response(response)[0]
+    assert (lot["volume"], lot["unit"]) == (700, 1)

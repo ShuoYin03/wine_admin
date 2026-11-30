@@ -16,7 +16,7 @@ from wine_spider.helpers import (
     BonhamsLotParser,
     region_to_country,
 )
-from wine_spider.helpers.bonhams.quantity_line import parse_lot_quantities
+from wine_spider.helpers.bonhams.quantity_line import parse_lot_quantities, stated_bottle_size_ml
 
 class BonhamsClient:
     def __init__(self):
@@ -141,6 +141,10 @@ class BonhamsClient:
             # The catalogue's closing quantity line is the lot total ("1 magnum & 21 bottles");
             # titles are often cut short or only give "(12)", so they are the fallback.
             lot_item['volume'], lot_item['unit'] = self.volume_from_parts(quantity_parts)
+            # "1 bottle" with "700ml" in the text: the stated size beats the 750ml default
+            bottle_size = stated_bottle_size_ml(document.get("catalogDesc"))
+            if bottle_size and quantity_parts and all(unit in ("bottle", "bottles") for _, unit in quantity_parts):
+                lot_item['volume'] = bottle_size * lot_item['unit']
             if not lot_item['volume']:
                 try:
                     lot_item['volume'], lot_item['unit'] = self.parse_whisky_volume(document.get("title"))

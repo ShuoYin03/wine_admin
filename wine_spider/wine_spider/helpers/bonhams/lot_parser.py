@@ -14,6 +14,23 @@ from wine_spider.helpers.bonhams.volume_parser import (
 )
 
 
+_LOT_DESC_RE = re.compile(r"<div class=\"?LotDesc\"?>.*?</div>", re.IGNORECASE | re.DOTALL)
+
+
+def unique_lot_descriptions(catalog_desc: str) -> str:
+    """Drop LotDesc blocks that repeat an earlier one; some catalogues print the lot twice."""
+    seen = set()
+
+    def keep_first(match):
+        key = re.sub(r"\s+", " ", match.group(0)).strip().lower()
+        if key in seen:
+            return ""
+        seen.add(key)
+        return match.group(0)
+
+    return _LOT_DESC_RE.sub(keep_first, catalog_desc)
+
+
 @dataclass(frozen=True)
 class BonhamsLotComponent:
     title: str
@@ -30,6 +47,7 @@ class BonhamsLotParser:
         r"<B>(?P<title>.*?)</B>\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
         re.IGNORECASE | re.DOTALL,
     )
+    _wine_list_separator_re = re.compile(r"(?<=\))\s*;\s*")
     _region_re = re.compile(r"Region:\s*(?P<region>[^<]+)", re.IGNORECASE)
 
     _country_by_region = {
@@ -130,14 +148,18 @@ class BonhamsLotParser:
         if not catalog_desc:
             return []
 
+        catalog_desc = unique_lot_descriptions(catalog_desc)
         components = []
         for match in self._catalog_component_re.finditer(catalog_desc):
             title = self._html_text(match.group("title"))
             details = match.group("details") or ""
             region_match = self._region_re.search(details)
             region = self._clean_text(region_match.group("region")) if region_match else None
-            if title:
-                components.append((title, region))
+            # 2008-2010 US catalogues list every wine in one bold line:
+            # "2004 X, ..., (2 Bottles);2003 Y, ..., (3 Half-Bottles)"
+            for part in self._wine_list_separator_re.split(title):
+                if part.strip():
+                    components.append((part.strip(), region))
 
         if components:
             return components

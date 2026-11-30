@@ -8,6 +8,7 @@ Catalogues up to 2024 put the formats only there, not in the title ("... (12)"):
 """
 import re
 
+from wine_spider.helpers.bonhams.lot_parser import unique_lot_descriptions
 from wine_spider.helpers.static import VOLUME_IDENTIFIER
 
 _UNIT_WORDS = sorted(
@@ -32,6 +33,8 @@ def _text_lines(catalog_desc):
 
 def _parse_line(line):
     text = re.sub(r"(?i)^the above\s+", "", line)
+    # "1 jeroboam (5 litres) & 15 bottles": an aside must not end the list
+    text = re.sub(r"\s*\([^()]*\)", "", text)
     parts, position, pending_dozen = [], 0, 0
     for match in _PART.finditer(text):
         if not _SEPARATOR.match(text[position:match.start()]):
@@ -71,6 +74,7 @@ def parse_title_quantity(title):
 
 def parse_lot_quantities(title, catalog_desc):
     """The lot's [(count, unit word)] from whichever catalogue convention it uses, or []."""
+    catalog_desc = unique_lot_descriptions(catalog_desc or "")
     return (
         parse_quantity_line(catalog_desc)
         or parse_bracketed_quantities(catalog_desc)
@@ -78,6 +82,19 @@ def parse_lot_quantities(title, catalog_desc):
         # titles are cut at 50 characters; the catalogue's LotName line holds the full name
         or next(filter(None, map(parse_title_quantity, _text_lines(catalog_desc))), [])
     )
+
+
+_STATED_SIZE = re.compile(r"\b(\d+(?:\.\d+)?)\s*(ml|cl|litres?|liters?|ltr)\b", re.IGNORECASE)
+_ML_PER = {"ml": 1, "cl": 10}
+
+
+def stated_bottle_size_ml(catalog_desc):
+    """The one bottle size the catalogue states ("700ml", "70cl", "1 litre"), or None if none or several."""
+    sizes = {
+        round(float(number) * _ML_PER.get(unit.lower(), 1000))
+        for number, unit in _STATED_SIZE.findall(re.sub(r"<[^>]+>", " ", catalog_desc or ""))
+    }
+    return sizes.pop() if len(sizes) == 1 else None
 
 
 def parse_quantity_line(catalog_desc):
