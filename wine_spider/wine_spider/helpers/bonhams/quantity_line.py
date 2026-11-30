@@ -1,0 +1,90 @@
+"""Bottle counts from the closing line of a Bonhams ``catalogDesc``.
+
+Catalogues up to 2024 put the formats only there, not in the title ("... (12)"):
+    "1 dozen bottles owc"        -> [(12, "bottles")]
+    "1 dozen & 6 bottles oc"     -> [(18, "bottles")]
+    "4 bottles and 1 magnum"     -> [(4, "bottles"), (1, "magnum")]
+    "The above 24 bottles"       -> [(24, "bottles")]
+"""
+import re
+
+from wine_spider.helpers.static import VOLUME_IDENTIFIER
+
+_UNIT_WORDS = sorted(
+    (unit for unit in VOLUME_IDENTIFIER if re.fullmatch(r"[a-z][a-z -]*", unit)),
+    key=len,
+    reverse=True,
+)
+_PART = re.compile(
+    rf"(?P<count>\d+)\s+(?:(?P<dozen>dozen)\s+(?:(?P<unit_after_dozen>{'|'.join(map(re.escape, _UNIT_WORDS))})\b)?"
+    rf"|(?P<unit>{'|'.join(map(re.escape, _UNIT_WORDS))})\b)",
+    re.IGNORECASE,
+)
+_SEPARATOR = re.compile(r"^\s*(?:&|and|,)?\s*$", re.IGNORECASE)
+_LINE_START = re.compile(r"^(?:the above\s+)?\d+\s+(?:dozen\b|[a-z-]+)", re.IGNORECASE)
+
+
+def _text_lines(catalog_desc):
+    text = re.sub(r"<br\s*/?>|</div>|</B>|</I>", "\n", catalog_desc or "", flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", "", text)
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def _parse_line(line):
+    text = re.sub(r"(?i)^the above\s+", "", line)
+    parts, position, pending_dozen = [], 0, 0
+    for match in _PART.finditer(text):
+        if not _SEPARATOR.match(text[position:match.start()]):
+            break
+        position = match.end()
+        count = int(match.group("count"))
+        if match.group("dozen"):
+            unit = match.group("unit_after_dozen")
+            if unit:
+                parts.append((count * 12, unit.lower()))
+            else:  # "1 dozen & 6 bottles": the dozen takes the next part's unit
+                pending_dozen += count * 12
+            continue
+        parts.append((count + pending_dozen, match.group("unit").lower()))
+        pending_dozen = 0
+    return parts if parts and not pending_dozen else []
+
+
+_UNIT_PATTERN = "|".join(map(re.escape, _UNIT_WORDS))
+# 2005-2012 US catalogues: "2004 Sine Qua Non White, ...,  (2 Bottles);2003 ...,  (3 Half-Bottles)"
+_BRACKETED = re.compile(rf"\((\d+)\s+({_UNIT_PATTERN})\)", re.IGNORECASE)
+# 2003-2006 titles: "Chateau Clinet 1989 - 2 bottles"
+_TITLE_TAIL = re.compile(rf"\s-\s*(\d+)\s+({_UNIT_PATTERN})\s*$", re.IGNORECASE)
+
+
+def parse_bracketed_quantities(catalog_desc):
+    """[(count, unit word)] from every "(n Unit)" group in the catalogue, or []."""
+    text = re.sub(r"<[^>]+>", " ", catalog_desc or "")
+    return [(int(count), unit.lower()) for count, unit in _BRACKETED.findall(text)]
+
+
+def parse_title_quantity(title):
+    """[(count, unit word)] from a title ending "- n bottles", or []."""
+    match = _TITLE_TAIL.search(title or "")
+    return [(int(match.group(1)), match.group(2).lower())] if match else []
+
+
+def parse_lot_quantities(title, catalog_desc):
+    """The lot's [(count, unit word)] from whichever catalogue convention it uses, or []."""
+    return (
+        parse_quantity_line(catalog_desc)
+        or parse_bracketed_quantities(catalog_desc)
+        or parse_title_quantity(title)
+        # titles are cut at 50 characters; the catalogue's LotName line holds the full name
+        or next(filter(None, map(parse_title_quantity, _text_lines(catalog_desc))), [])
+    )
+
+
+def parse_quantity_line(catalog_desc):
+    """[(count, unit word)] from the last line that states the lot's quantity, or []."""
+    for line in reversed(_text_lines(catalog_desc)):
+        if _LINE_START.match(line):
+            parts = _parse_line(line)
+            if parts:
+                return parts
+    return []

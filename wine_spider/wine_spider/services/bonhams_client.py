@@ -8,14 +8,15 @@ from wine_spider.helpers import (
     find_continent,
     generate_external_id,
     month_to_quarter,
-    extract_date,
     parse_all_valid_quantity_volume,
     parse_unit_format,
     extract_all_volume_units,
     convert_to_volume,
     build_lot_external_id,
     BonhamsLotParser,
+    region_to_country,
 )
+from wine_spider.helpers.bonhams.quantity_line import parse_lot_quantities
 
 class BonhamsClient:
     def __init__(self):
@@ -129,18 +130,27 @@ class BonhamsClient:
             lot_item['high_estimate'] = document.get("price").get("estimateHigh")
             lot_item['sold'] = document.get("status") == "SOLD"
             lot_item['sold_date'] = extract_date(document.get("hammerTime").get("datetime"))
-            lot_item['region'] = document.get("region").get("name") if document.get("region") else None
-            lot_item['country'] = document.get("country").get("name") if document.get("country") else None
+            # document["region"]/["country"] describe where the sale is held ("United Kingdom",
+            # "Asia-Pacific"), not the wine; region/country come from the catalogue text below.
+            lot_item['region'] = None
+            lot_item['country'] = None
             lot_item['success'] = True
-            lot_item['url'] = None
+            lot_item['url'] = self.build_lot_url(document)
 
-            try:
-                lot_item['volume'], lot_item['unit'] = self.parse_whisky_volume(document.get("title"))
-                if not lot_item['volume'] or not lot_item['unit']:
-                    lot_item['volume'], lot_item['unit'] = self.parse_wine_volume(document.get("title"))
-            except Exception as e:
-                self.logger.error(f"Error parsing volume and unit from title: {e}")
-                lot_item['success'] = False
+            quantity_parts = parse_lot_quantities(document.get("title"), document.get("catalogDesc"))
+            # The catalogue's closing quantity line is the lot total ("1 magnum & 21 bottles");
+            # titles are often cut short or only give "(12)", so they are the fallback.
+            lot_item['volume'], lot_item['unit'] = self.volume_from_parts(quantity_parts)
+            if not lot_item['volume']:
+                try:
+                    lot_item['volume'], lot_item['unit'] = self.parse_whisky_volume(document.get("title"))
+                    if not lot_item['volume'] or not lot_item['unit']:
+                        lot_item['volume'], lot_item['unit'] = self.parse_wine_volume(document.get("title"))
+                except Exception as e:
+                    self.logger.error(f"Error parsing volume and unit from title: {e}")
+                    lot_item['success'] = False
+            if not lot_item.get('volume'):
+                lot_item['volume'], lot_item['unit'] = None, None
 
             lot_detail_items = []
             region_list = []
@@ -151,16 +161,21 @@ class BonhamsClient:
                 document.get("catalogDesc"),
             )
 
+            unit_words = {unit for _, unit in quantity_parts}
+            single_unit_format = unit_words.pop() if len(unit_words) == 1 else None
             for component in components:
                 region_list.append(component.region) if component.region else None
-                inferred_country = self.lot_parser.infer_country(component.region)
+                inferred_country = (
+                    self.lot_parser.infer_country(component.region) or region_to_country(component.region)
+                    if component.region else None
+                )
                 country_list.append(inferred_country) if inferred_country else None
 
                 lot_detail_item = LotDetailItem()
                 lot_detail_item['lot_id'] = lot_item['external_id']
                 lot_detail_item['lot_producer'] = component.producer
                 lot_detail_item['vintage'] = int(component.vintage) if component.vintage else None
-                lot_detail_item['unit_format'] = component.unit_format
+                lot_detail_item['unit_format'] = component.unit_format or single_unit_format
                 lot_detail_items.append(lot_detail_item)
 
             if region_list:
@@ -172,6 +187,22 @@ class BonhamsClient:
 
         return lots
     
+    def build_lot_url(self, document: dict) -> str | None:
+        auction_id, lot_id, slug = document.get("auctionId"), document.get("lotId"), document.get("slug")
+        if not (auction_id and lot_id and slug):
+            return None
+        return f"{self.base_url}/auction/{auction_id}/lot/{lot_id}/{slug}/"
+
+    def volume_from_parts(self, parts: list) -> tuple:
+        """(total ml, bottle count) from [(count, unit word)], or (None, None) if a unit is unknown."""
+        volume = 0
+        for count, unit in parts:
+            per_unit = convert_to_volume(unit)
+            if per_unit is None:
+                return None, None
+            volume += count * per_unit
+        return (volume, sum(count for count, _ in parts)) if parts else (None, None)
+
     def parse_whisky_volume(self, title: str) -> tuple:
         results = parse_all_valid_quantity_volume(title)
         volume = 0

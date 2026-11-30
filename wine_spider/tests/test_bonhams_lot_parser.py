@@ -1,3 +1,4 @@
+import pytest
 from wine_spider.services.bonhams_client import BonhamsClient
 from wine_spider.helpers.bonhams.lot_parser import BonhamsLotParser
 
@@ -154,3 +155,116 @@ def test_lot_search_payload_keeps_catalog_desc_for_component_parsing():
 
     assert "catalogDesc" not in excluded_fields
     assert "footnotes" in excluded_fields
+
+
+def _lot_response(**document):
+    base = {
+        "id": "24604-1",
+        "auctionId": "24604",
+        "lotId": "1",
+        "slug": "krug-private-cuvee-1953-1",
+        "title": "Krug, Private Cuvée 1953 (1)",
+        "catalogDesc": "<div class=\"LotDesc\"><B>Krug, Private Cuvée 1953 </B><I></I><br />(u. 1.5cms)<br />1 bottle</div>",
+        "department": {"name": "Wine"},
+        "currency": {"iso_code": "GBP"},
+        "price": {"hammerPrice": 900.0, "estimateLow": 600.0, "estimateHigh": 800.0},
+        "status": "SOLD",
+        "hammerTime": {"datetime": "2018-07-12T10:00:00+01:00"},
+        "region": {"code": "UNITED_KINGDOM", "name": "United Kingdom"},
+        "country": {"code": "GB", "name": "United Kingdom"},
+    }
+    base.update(document)
+    return {"results": [{"hits": [{"document": base}]}]}
+
+
+def test_sale_location_is_not_used_as_wine_region_or_country():
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(_lot_response())
+    assert lot_item["region"] is None
+    assert lot_item["country"] is None
+
+
+def test_lot_url_is_built_from_auction_lot_and_slug():
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(_lot_response())
+    assert lot_item["url"] == "https://www.bonhams.com/auction/24604/lot/1/krug-private-cuvee-1953-1/"
+
+
+def test_volume_comes_from_catalogue_quantity_line_when_title_only_has_a_count():
+    [(lot_item, details)] = BonhamsClient().parse_lot_api_response(_lot_response())
+    assert (lot_item["volume"], lot_item["unit"]) == (750, 1)
+    assert details[0]["unit_format"] == "bottle"
+
+
+def test_catalogue_total_beats_a_truncated_title():
+    response = _lot_response(
+        title="Château Pavie-Decesse 1997, St Emilion Grand Cru Classé (1 magnum & 3",
+        catalogDesc="<div class=\"LotDesc\"><B>Château Pavie-Decesse 1997 </B>(1 magnum)<br />1 magnum & 21 bottles</div>",
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["volume"], lot_item["unit"]) == (17250, 22)
+
+
+def test_volume_falls_back_to_title_formats():
+    response = _lot_response(
+        title="Domaine de la Romanée-Conti, La Tâche, 2000 (3x 750ml)",
+        catalogDesc="<div class=\"LotDesc\"><B>Domaine de la Romanée-Conti, La Tâche, 2000 (3x 750ml)</B><I><br />Region: Burgundy</I></div>",
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["volume"], lot_item["unit"]) == (2250, 3)
+    assert (lot_item["region"], lot_item["country"]) == ("Burgundy", "France")
+
+
+def test_unknown_volume_is_stored_as_null_not_zero():
+    response = _lot_response(title="Glenrothes 2016 9 Year Old Bourbon Barrel (1x Cask)", catalogDesc="<div>Notes: Cask #4072.</div>")
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert lot_item["volume"] is None and lot_item["unit"] is None
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("1 dozen bottles owc", [(12, "bottles")]),
+    ("1 dozen & 6 bottles oc", [(18, "bottles")]),
+    ("4 bottles and 1 magnum", [(4, "bottles"), (1, "magnum")]),
+    ("The above 24 bottles", [(24, "bottles")]),
+    ("2 dozen half-bottles", [(24, "half-bottles")]),
+    ("6 magnums owc (damp-affected)", [(6, "magnums")]),
+    ("Region: Burgundy", []),
+])
+def test_parse_quantity_line(line, expected):
+    from wine_spider.helpers.bonhams.quantity_line import parse_quantity_line
+    assert parse_quantity_line(f"<div class=\"LotDesc\"><B>X</B><br />{line}</div>") == expected
+
+
+@pytest.mark.parametrize(
+    "title, catalog_desc, expected",
+    [
+        (
+            "Sine Qua Non White 2004 (2) Sine Qua Non Sweet Wine 2003 (3)",
+            '<div class="LotDesc"><B>2004 Sine Qua Non White, The Rejuvenators,  (2 Bottles);'
+            '2003 Sine Qua Non Sweet Wine, The Noble Man,  (3 Half-Bottles)</b><i></i></div>',
+            [(2, "bottles"), (3, "half-bottles")],
+        ),
+        (
+            "Chateau Clinet 1989 - 2 bottles",
+            "<DIV class=LotName>Chateau Clinet 1989 - 2 bottles</DIV>\n<DIV class=LotDesc>Pomerol</DIV>",
+            [(2, "bottles")],
+        ),
+        (
+            "Charmes Chambertin Cuvee Vieilles Vignes 1990 - 2",
+            "<DIV class=LotName>Charmes Chambertin Cuvee Vieilles Vignes 1990 - 2 bottles</DIV>\n<DIV class=LotDesc></DIV>",
+            [(2, "bottles")],
+        ),
+        ("Chateau Latour 1970, Pauillac (1)", "<B>Chateau Latour 1970 </B>(1)<I>Pauillac</I>", []),
+    ],
+)
+def test_parse_lot_quantities_older_catalogue_conventions(title, catalog_desc, expected):
+    from wine_spider.helpers.bonhams.quantity_line import parse_lot_quantities
+
+    assert parse_lot_quantities(title, catalog_desc) == expected
+
+
+def test_json_looking_catalogue_text_is_parsed_as_html():
+    # parsel takes a bare "<b>1994</b>" vintage heading as JSON and refuses css(); the whole page was lost.
+    components = BonhamsLotParser().parse_components(
+        "Mixed Chateau Palmer (2 bottles)",
+        "<B>Mixed Chateau Palmer</B><I></I><br /><b>1994</b> 1 bottle<br /><b>1992</b> 1 bottle<br /><br />2 bottles",
+    )
+    assert components

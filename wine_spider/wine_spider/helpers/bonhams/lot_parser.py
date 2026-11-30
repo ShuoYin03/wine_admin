@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import re
+
 from dataclasses import dataclass
 
 from parsel import Selector
+from w3lib.html import remove_tags, replace_entities
 
 from wine_spider.helpers.bonhams.multi_lot_spliter import split_title_by_valid_brackets
 from wine_spider.helpers.bonhams.volume_parser import (
@@ -154,7 +156,8 @@ class BonhamsLotParser:
         ]
 
     def _html_text(self, html: str) -> str:
-        text = " ".join(Selector(text=html).css("::text").getall())
+        # not parsel: it turns a bare "1994" into a JSON selector even with type="html"
+        text = replace_entities(remove_tags(html or "").replace(" ", " "))
         return self._clean_text(text)
 
     def _clean_text(self, text: str | None) -> str:
