@@ -9,12 +9,12 @@ from wine_spider.spiders.base_auction_spider import BaseAuctionSpider
 from wine_spider.helpers import (
     remove_commas,
     wineauctioneer_parse_date,
-    parse_unit_format,
-    extract_unit_and_unit_format,
+    match_lot_info,
     expand_to_lot_items,
     build_lot_external_id,
 )
 from wine_spider.helpers.wineauctioneer.login import get_chrome_executable_path
+from wine_spider.helpers.wineauctioneer.size_parser import parse_size
 
 BASE_URL = "https://wineauctioneer.com"
 PAST_AUCTIONS_URL = f"{BASE_URL}/wine-auctions"
@@ -59,6 +59,28 @@ def parse_hammer_price(response) -> tuple[str | None, float | None]:
         if match:
             return CURRENCY_SYMBOLS[match.group(1)], float(remove_commas(match.group(2)))
     return None, None
+
+
+# "Solera 1916" and "Est. 1880" are founding years, not vintages
+_TITLE_VINTAGE_RE = re.compile(
+    r"(?<![0-9A-Za-z])(?<!solera )(?<!Solera )(?<!SOLERA )(?<!est\. )(?<!Est\. )(1[789]\d{2}|20\d{2})(?![0-9A-Za-z])"
+)
+
+
+def vintage_from_title(title: str | None) -> str | None:
+    """Older lot pages have no Vintage field; "Louis Latour 1991 Montrachet" names it."""
+    match = _TITLE_VINTAGE_RE.search(re.sub(r"\s+", " ", title or ""))
+    return match.group(1) if match else None
+
+
+def producer_from_title(title: str | None) -> str | None:
+    """Older titles put the producer before the vintage: "Mascarello Monprivato 1991 Barolo"."""
+    title = re.sub(r"\s+", " ", title or "")
+    match = _TITLE_VINTAGE_RE.search(title)
+    if not match:
+        return None
+    producer = title[:match.start()].strip(" ,-/")
+    return producer or None
 
 
 def normalize_vintage(value: str | None) -> str | None:
@@ -131,8 +153,8 @@ class WineAuctioneerSpider(BaseAuctionSpider):
             "PROXY_POOL_ENABLED": env_truthy("WINEAUCTIONEER_USE_PROXY", False),
             "PROXY_POOL_BLOCK_STATUSES": [403, 406, 429],
             "PROXY_POOL_MAX_CONSECUTIVE_BLOCKS": 30,
-            "CONCURRENT_REQUESTS": 10,
-            "CONCURRENT_REQUESTS_PER_DOMAIN": 10,
+            "CONCURRENT_REQUESTS": 16,
+            "CONCURRENT_REQUESTS_PER_DOMAIN": 16,
             "DOWNLOAD_DELAY": 0,
             "RANDOMIZE_DOWNLOAD_DELAY": True,
             "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
@@ -144,17 +166,17 @@ class WineAuctioneerSpider(BaseAuctionSpider):
             # adds the Webshare exits back (each warmed in Chrome, ~10GB for a full crawl).
             "CURL_CFFI_USE_POOL": env_truthy("WINEAUCTIONEER_USE_PROXY_POOL", False),
             "CURL_CFFI_INCLUDE_DIRECT": env_truthy("WINEAUCTIONEER_INCLUDE_DIRECT", True),
-            "CURL_CFFI_DIRECT_SLOTS": int(os.getenv("WINEAUCTIONEER_DIRECT_SLOTS", "1")),
+            "CURL_CFFI_DIRECT_SLOTS": int(os.getenv("WINEAUCTIONEER_DIRECT_SLOTS", "12")),
             "CURL_CFFI_WARMUP_ON_DEMAND": env_truthy("WINEAUCTIONEER_WARMUP_ON_DEMAND", True),
-            "CURL_CFFI_PER_EXIT_DELAY": float(os.getenv("WINEAUCTIONEER_PER_EXIT_DELAY", "3")),
+            "CURL_CFFI_PER_EXIT_DELAY": float(os.getenv("WINEAUCTIONEER_PER_EXIT_DELAY", "0.2")),
             # PoW sessions are kept until the site challenges again (then re-solved in ~0.5s)
             "CURL_CFFI_POW_SOLVE": env_truthy("WINEAUCTIONEER_POW_SOLVE", True),
             "CURL_CFFI_WARMUP_TTL": 3600,
             "CURL_CFFI_WARMUP_PARALLEL": 3,
-            "CURL_CFFI_DELAY": 4,
+            "CURL_CFFI_DELAY": 0.2,
             "CURL_CFFI_WARMUP_URL": PAST_AUCTIONS_URL,
             "CURL_CFFI_WARMUP_SELECTOR": "a.btn[href*='/wine-auctions/']",
-            "CURL_CFFI_EXIT_COOLDOWN": float(os.getenv("WINEAUCTIONEER_EXIT_COOLDOWN", "5")),
+            "CURL_CFFI_EXIT_COOLDOWN": float(os.getenv("WINEAUCTIONEER_EXIT_COOLDOWN", "1")),
             "CURL_CFFI_MAX_CONSECUTIVE_BLOCKS": 5,
             "CURL_CFFI_MAX_ATTEMPTS": 5,
             # Only Bunny's challenge page is a block; e.g. lots?page=16 past the end is a real 403.
@@ -350,6 +372,24 @@ class WineAuctioneerSpider(BaseAuctionSpider):
                 dont_filter=True,
             )
 
+    def lwin_table(self):
+        if getattr(self, "_lwin_df", None) is None:
+            import pandas as pd
+            self._lwin_df = pd.read_excel(os.path.join(os.path.dirname(os.path.abspath(__file__)), "LWIN wines.xls"))
+        return self._lwin_df
+
+    def apply_lwin_geography(self, lot_item):
+        try:
+            _, region, sub_region, country = match_lot_info(
+                lot_item["lot_name"], self.lwin_table(), throw_exception=False
+            )
+        except Exception as e:
+            self.logger.warning(f"Wineauctioneer LWIN match failed: {e}")
+            return
+        lot_item["region"] = lot_item.get("region") or region
+        lot_item["sub_region"] = sub_region
+        lot_item["country"] = country
+
     def parse_lot(self, response):
         auction_id = response.meta.get("auction_id", None)
 
@@ -361,15 +401,18 @@ class WineAuctioneerSpider(BaseAuctionSpider):
         lot_type = response.css("div.field.field--name-field-type div.field__item::text").get()
         if lot_type:
             lot_item["lot_type"] = [lot_type.strip()]
-        unit_info = response.css("div.field.field--name-field-size div.field__item::text").get()
+        size = parse_size(response.css("div.field.field--name-field-size div.field__item::text").get())
         unit_format = None
-        if unit_info:
-            lot_item['volume'] = parse_unit_format(unit_info)
-            lot_item['unit'], unit_format = extract_unit_and_unit_format(unit_info)
+        if size:
+            lot_item["unit"], bottle_ml, unit_format = size
+            lot_item["volume"] = lot_item["unit"] * bottle_ml if bottle_ml else None
         region = response.css("div.field--name-field-region-wine div.field__item a::text").get()
         country = response.css("div.field--name-field-country-wine div.field__item a::text").get()
         lot_item["region"] = region.strip() if region and region.strip() else None
         lot_item["country"] = country.strip() if country and country.strip() else None
+        if not lot_item["country"]:
+            # older pages carry no Region/Country fields: match the title against LWIN
+            self.apply_lwin_geography(lot_item)
         currency, end_price = parse_hammer_price(response)
         lot_item["original_currency"] = currency
         lot_item["end_price"] = end_price
@@ -383,9 +426,14 @@ class WineAuctioneerSpider(BaseAuctionSpider):
         lot_producer = []
         if response.css("div.field.field--name-field-producer div.field__item a::text").get():
             lot_producer.append(response.css("div.field.field--name-field-producer div.field__item a::text").get().strip())
+        if not lot_producer:
+            title_producer = producer_from_title(lot_item["lot_name"])
+            lot_producer = [title_producer] if title_producer else []
         vintage = []
         if response.css("div.field.field--name-field-vintage div.field__item::text").get():
             vintage.append(normalize_vintage(response.css("div.field.field--name-field-vintage div.field__item::text").get()))
+        elif vintage_from_title(lot_item["lot_name"]):
+            vintage.append(vintage_from_title(lot_item["lot_name"]))
         unit_format = [unit_format] if unit_format else []
         wine_colour = []
         if response.css("div.field.field--name-field-type div.field__item::text").get():

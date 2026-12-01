@@ -26,11 +26,18 @@ def test_region_and_country_parsed():
     assert lot["country"] == "Spain"
 
 
-def test_region_and_country_missing_are_none():
+def test_region_and_country_missing_fall_back_to_lwin(monkeypatch):
+    from wine_spider.spiders import wineauctioneer
+
+    monkeypatch.setattr(wineauctioneer, "match_lot_info", lambda *a, **k: (None, None, None, None))
     html = HTML.split('<div class="field field--name-field-region-wine">')[0] + '<div class="auction-info hstack gap-4"><div><div>11 Sep 2023</div></div></div></body></html>'
     lot = _parse(html)
     assert lot["region"] is None
     assert lot["country"] is None
+
+    monkeypatch.setattr(wineauctioneer, "match_lot_info", lambda *a, **k: ("X", "Rioja", "Alta", "Spain"))
+    lot = _parse(html)
+    assert (lot["region"], lot["sub_region"], lot["country"]) == ("Rioja", "Alta", "Spain")
 
 
 def _price_response(bid_html):
