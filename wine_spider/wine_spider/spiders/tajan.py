@@ -525,11 +525,23 @@ class TajanSpider(BaseAuctionSpider):
         re.IGNORECASE,
     )
 
+    _QUANTITY_PATTERN = _QUANTITY_RE.pattern
+    # "Ensemble de 12 bouteilles 6 bouteilles X ... 6 bouteilles Y": the header is the total
+    _MIXED_LOT_HEADER_RE = re.compile(
+        rf"^\W*(?:ensemble|lot)\s+de\s+({_QUANTITY_PATTERN}(?:\s*(?:et|,|&)\s*{_QUANTITY_PATTERN})*)",
+        re.IGNORECASE,
+    )
+
     def extract_volume_from_lot_name(self, lot_name: str | None) -> tuple[int | None, str | None, int | None]:
         """(units, first format, total ml), summed over every "n format" in the text:
-        "1 Magnum X ... 1 Bouteille Y" is 2 units, 2250ml."""
+        "1 Magnum X ... 1 Bouteille Y" is 2 units, 2250ml. A mixed-lot header
+        ("Ensemble de 12 bouteilles ...") already holds the total, so only it counts."""
+        text = self.clean_text(lot_name)
+        header = self._MIXED_LOT_HEADER_RE.match(text)
+        if header:
+            text = header.group(1)
         units, volume, first_format = 0, 0, None
-        for count, word in self._QUANTITY_RE.findall(self.clean_text(lot_name)):
+        for count, word in self._QUANTITY_RE.findall(text):
             for pattern, unit_format, ml in self._FORMATS:
                 if re.fullmatch(pattern, word, flags=re.IGNORECASE):
                     units += int(count)

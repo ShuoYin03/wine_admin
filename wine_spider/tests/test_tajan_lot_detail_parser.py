@@ -679,3 +679,14 @@ def test_auction_url_that_is_a_catalogue_is_reloaded_at_180_lots_per_page():
         "https://www.tajan.com/auction-catalog/Wine-and-Spirit_WLB2Q444YK?displayNum=180&pageNum=1"
     )
     assert catalog_request.callback == spider.parse_auction_page
+
+
+def test_extract_volume_uses_the_mixed_lot_header_total():
+    spider = TajanSpider.__new__(TajanSpider)
+
+    assert spider.extract_volume_from_lot_name(
+        "Ensemble de 12 bouteilles 6 bouteilles Château GRAND CORBIN 1974 6 bouteilles Château LES DEUX LIONS"
+    ) == (12, "bottle", 9000)
+    assert spider.extract_volume_from_lot_name(
+        "Ensemble de 3 magnums et 3 bouteilles 3 bouteilles X 2 magnums Y 1 magnum Z"
+    ) == (6, "magnum", 6750)
