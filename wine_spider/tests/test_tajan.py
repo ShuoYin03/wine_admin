@@ -3,40 +3,26 @@ from __future__ import annotations
 import re
 import unittest
 
-from playwright.sync_api import sync_playwright
+import urllib.request
+
+from wine_spider.settings import USER_AGENT
+from wine_spider.spiders.tajan import TajanSpider
 from scrapy.http import HtmlResponse
 
 PAST_AUCTIONS_URL = "https://www.tajan.com/en/past/"
 
 
-def playwright_get(url: str, timeout_ms: int = 30_000) -> HtmlResponse:
-    """Render a page with Playwright (headless Chromium) and return an HtmlResponse.
+def http_get(url: str, timeout_s: int = 30) -> HtmlResponse:
+    """Fetch a page the way the spider does: plain HTTP, no browser.
 
-    Raises SkipTest if Cloudflare or another bot-protection layer blocks the request.
+    Tajan's AWS WAF answers headless Chromium with a "Human Verification" page;
+    plain HTTP clients get the server-rendered HTML.
     """
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        try:
-            page = browser.new_page()
-            page.goto(url, wait_until="networkidle", timeout=timeout_ms)
-            # Wait for the results container to appear (JS-rendered)
-            try:
-                page.wait_for_selector("#plab__results-container", timeout=10_000)
-            except Exception:
-                pass  # Still try to parse whatever loaded
-            html = page.content()
-        finally:
-            browser.close()
-
-    # Detect Cloudflare block page
-    if "Attention Required! | Cloudflare" in html or "have been blocked" in html:
-        raise unittest.SkipTest(
-            "Tajan.com is protected by Cloudflare and blocks headless Playwright. "
-            "The production spider uses a persistent Playwright browser context with "
-            "saved cookies/state that bypasses this. "
-            "Run the spider with `scrapy crawl tajan_spider` to verify."
-        )
-
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout_s) as response:
+        html = response.read().decode("utf-8", errors="replace")
+    if "<title>Human Verification</title>" in html:
+        raise unittest.SkipTest("Tajan's AWS WAF challenged the request")
     return HtmlResponse(url=url, body=html.encode("utf-8"), encoding="utf-8")
 
 
@@ -46,7 +32,7 @@ class TestTajanPastAuctionsPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         try:
-            cls.response = playwright_get(PAST_AUCTIONS_URL)
+            cls.response = http_get(PAST_AUCTIONS_URL)
         except Exception as e:
             raise unittest.SkipTest(f"Tajan past-auctions page unreachable: {e}")
 
@@ -99,7 +85,7 @@ class TestTajanPastAuctionsPage(unittest.TestCase):
         for event in events[:3]:
             url = event.css("h2.event__title a::attr(href)").get()
             self.assertIsNotNone(url, "Auction URL selector returned None")
-            self.assertIn("/tajan.com/", url, f"Unexpected auction URL format: {url}")
+            self.assertIn("tajan.com/", url, f"Unexpected auction URL format: {url}")
 
     def test_wine_auction_present(self):
         events = self.response.css("div#plab__results-container div.widget-event")
@@ -122,7 +108,7 @@ class TestTajanAuctionPage(unittest.TestCase):
     def setUpClass(cls):
         # Get a wine auction URL from the listing
         try:
-            listing = playwright_get(PAST_AUCTIONS_URL)
+            listing = http_get(PAST_AUCTIONS_URL)
         except Exception as e:
             raise unittest.SkipTest(f"Tajan listing unreachable: {e}")
 
@@ -139,7 +125,7 @@ class TestTajanAuctionPage(unittest.TestCase):
 
         # The auction detail page may link to the lot listing via div.sale-ctas
         try:
-            detail_page = playwright_get(wine_url)
+            detail_page = http_get(wine_url)
         except Exception as e:
             raise unittest.SkipTest(f"Tajan auction detail page unreachable: {e}")
 
@@ -161,8 +147,8 @@ class TestTajanAuctionPage(unittest.TestCase):
 
         if lot_list_url:
             try:
-                cls.response = playwright_get(
-                    f"{lot_list_url}?displayNum=180&pageNum=1"
+                cls.response = http_get(
+                    TajanSpider.__new__(TajanSpider).build_catalog_url(lot_list_url)
                 )
                 cls.source = "lot_list"
             except Exception as e:
@@ -176,17 +162,17 @@ class TestTajanAuctionPage(unittest.TestCase):
         self.assertGreater(len(self.response.body), 0)
 
     def test_lot_container_exists(self):
-        lots = self.response.css("div.row.lot-container > div")
+        lots = self.response.css("div.lotListItem")
         if self.source == "detail":
             self.skipTest("Using auction detail page (no lot-container found) — no lots URL available")
         self.assertGreater(
             len(lots), 0,
-            "Selector 'div.row.lot-container > div' returned no lots — "
+            "Selector 'div.lotListItem' returned no lots — "
             "page structure may have changed",
         )
 
     def test_lot_title_extractable(self):
-        lots = self.response.css("div.row.lot-container > div")
+        lots = self.response.css("div.lotListItem")
         if not lots:
             self.skipTest("No lot containers found")
         for lot in lots[:5]:
@@ -197,7 +183,7 @@ class TestTajanAuctionPage(unittest.TestCase):
             self.assertNotEqual(title.strip(), "")
 
     def test_lot_estimate_extractable(self):
-        lots = self.response.css("div.row.lot-container > div")
+        lots = self.response.css("div.lotListItem")
         if not lots:
             self.skipTest("No lot containers found")
         # Not all lots may have estimates; just check the selector works on at least one
@@ -212,7 +198,7 @@ class TestTajanAuctionPage(unittest.TestCase):
         )
 
     def test_lot_url_extractable(self):
-        lots = self.response.css("div.row.lot-container > div")
+        lots = self.response.css("div.lotListItem")
         if not lots:
             self.skipTest("No lot containers found")
         for lot in lots[:5]:

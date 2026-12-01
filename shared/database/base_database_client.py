@@ -47,7 +47,12 @@ class BaseDatabaseClient:
     
     def get_by_external_id(self, external_id: str) -> Any | None:
         with self.session_scope() as session:
-            return session.query(self.model).filter_by(external_id=external_id).first()
+            record = session.query(self.model).filter_by(external_id=external_id).first()
+            # detach before session_scope commits: a commit expires loaded rows and
+            # reading record.url afterwards raises DetachedInstanceError
+            if record is not None:
+                session.expunge(record)
+            return record
     
     def bulk_insert(self, data_list: list[dict], chunk_size: int = 1000) -> None:
         if not data_list:

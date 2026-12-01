@@ -1,5 +1,6 @@
 import re
-from rapidfuzz import fuzz
+import numpy as np
+from rapidfuzz import fuzz, process
 from logging import getLogger
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
@@ -236,12 +237,14 @@ def match_lot_info(title, df, lot_producer=None, region=None, country=None, thro
     combined_score_column = 'combined_score'
 
     cleaned_title = clean_title(title)
-    
-    wine_sim_scores = calculate_tfidf_similarity(cleaned_title, df[wine_column])
-    fuzzy_scores = df[wine_column].apply(lambda x: fuzzy_score(cleaned_title, x))
-    producer_scores = df[producer_column].apply(lambda x: fuzzy_score(cleaned_title, x))
-    sub_region_scores = df[sub_region_column].apply(lambda x: fuzzy_score(cleaned_title, x))
-    
+    columns = _cleaned_lwin_columns(df)
+
+    wine_sim_scores = _tfidf_similarity(cleaned_title, columns["tfidf_wine"])
+    fuzzy_title = clean_title(cleaned_title)
+    fuzzy_scores = _fuzzy_scores(fuzzy_title, columns[wine_column])
+    producer_scores = _fuzzy_scores(fuzzy_title, columns[producer_column])
+    sub_region_scores = _fuzzy_scores(fuzzy_title, columns[sub_region_column])
+
     df['combined_score'] = (
         wine_sim_scores * 0.4 +   # 40% weight for wine name similarity
         fuzzy_scores * 0.2 +      # 20% weight for fuzzy match
@@ -264,6 +267,37 @@ def match_lot_info(title, df, lot_producer=None, region=None, country=None, thro
     if not throw_exception:
         return (None, None, None, None)
     raise NoMatchedRegionAndCountryException(title, best_match[wine_column], best_match[producer_column], best_match[region_column], best_match[sub_region_column], best_match[country_column], best_match[combined_score_column])
+
+_LWIN_COLUMN_CACHE = {}
+
+
+def _cleaned_lwin_columns(df):
+    """The LWIN columns cleaned once per table; cleaning 100k rows per lot was the cost."""
+    key = (id(df), len(df))
+    if key not in _LWIN_COLUMN_CACHE:
+        def cleaned(column):
+            # None marks a non-string cell, which fuzzy_score scores 0
+            return [clean_title(value) if isinstance(value, str) else None for value in df[column]]
+
+        _LWIN_COLUMN_CACHE[key] = {
+            "tfidf_wine": df["Wine"].fillna("").apply(clean_title).fillna("").tolist(),
+            "Wine": cleaned("Wine"),
+            "Estate": cleaned("Estate"),
+            "subRegion": cleaned("subRegion"),
+        }
+    return _LWIN_COLUMN_CACHE[key]
+
+
+def _tfidf_similarity(title, cleaned_column):
+    tfidf_matrix = TfidfVectorizer().fit_transform([title] + cleaned_column)
+    return cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:]).flatten()
+
+
+def _fuzzy_scores(cleaned_title, cleaned_targets):
+    strings = [target for target in cleaned_targets if target is not None]
+    batch = iter(process.cdist([cleaned_title], strings, scorer=fuzz.token_set_ratio)[0]) if strings else iter(())
+    return np.array([next(batch) if target is not None else 0 for target in cleaned_targets], dtype=float)
+
 
 def calculate_tfidf_similarity(title, df_column):
     vectorizer = TfidfVectorizer()
