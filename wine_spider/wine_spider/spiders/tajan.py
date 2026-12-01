@@ -10,6 +10,7 @@ from wine_spider.items import AuctionItem, LotItem
 from wine_spider.spiders.base_auction_spider import BaseAuctionSpider
 from wine_spider.spiders.logging_utils import build_spider_log_file
 from wine_spider.helpers.tajan.progress import TajanProgressTracker
+from wine_spider.helpers.tajan.mixed_lot import component_producer, component_vintage, is_mixed_lot, split_components
 from wine_spider.helpers import (
     generate_external_id,
     extract_month_year_and_format,
@@ -427,6 +428,11 @@ class TajanSpider(BaseAuctionSpider):
         yield from self.yield_lot_with_detail_items(lot_item, producers, vintages)
 
     def parse_lot_from_listing_when_confident(self, lot_item):
+        # the listing cuts long titles with "..." and a mixed lot lists one wine per line:
+        # both need the full text from the detail page
+        name = (lot_item.get("lot_name") or "").rstrip()
+        if name.endswith(("...", "…")) or is_mixed_lot(name):
+            return None
         vintages = extract_years(lot_item["lot_name"])
         if not vintages:
             return None
@@ -498,6 +504,12 @@ class TajanSpider(BaseAuctionSpider):
 
     def yield_lot_with_detail_items(self, lot_item, producers, vintages):
         yield lot_item
+
+        # "Ensemble de ..." lists each wine: one detail per wine with its own producer and vintage
+        components = split_components(lot_item.get("lot_name"))
+        if components:
+            producers = [component_producer(component) for component in components]
+            vintages = [component_vintage(component) for component in components]
 
         _, unit_format, _ = self.extract_volume_from_lot_name(lot_item.get("lot_name"))
         unit_formats = [unit_format] if unit_format else []
