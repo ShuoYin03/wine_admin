@@ -471,28 +471,6 @@ class TestSothebysAlgoliaFlow(unittest.TestCase):
         self.assertIs(results[1], lot_detail)
         self.assertEqual(results[2].url, "http://localhost:5000/match")
 
-    def test_sold_live_lot_without_closing_time_gets_auction_closed_date(self):
-        lot = LotItem()
-        lot["external_id"] = "auction-1_lot-raw-1"
-        lot["auction_id"] = "auction-1"
-        response = self.make_json_response(
-            {"data": {"auction": {
-                "dates": {"closed": "2024-12-05T22:06:43.224872Z"},
-                "lot_ids": [{"lotId": "lot-raw-1", "bidState": {
-                    "startingBid": {"amount": 100},
-                    "sold": {"isSold": True, "premiums": {"finalPrice": {"amount": 500}}},
-                    "closingTime": None,
-                }}],
-            }}},
-            meta={"lots": [lot], "lot_items": [], "combined_lot_items": [],
-                  "lot_card_ids_by_external_id": {"auction-1_lot-raw-1": "lot-raw-1"}},
-        )
-
-        list(self.spider.parse_lot_api_response(response))
-
-        self.assertTrue(lot["sold"])
-        self.assertEqual(lot["sold_date"], "2024-12-05T22:06:43.224872Z")
-
     def test_handle_lwin_response_reads_wrapped_match_payload(self):
         lot = LotItem()
         lot["external_id"] = "auction-1_lot-raw-1"

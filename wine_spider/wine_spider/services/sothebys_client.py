@@ -74,7 +74,6 @@ class SothebysClient:
             "query": """
                 query LotCardsQuery($id: String!, $lotIds: [String!]!, $language: TranslationLanguage!) {
                     auction(id: $id, language: $language) {
-                        dates { closed }
                         lot_ids: lotCardsFromIds(ids: $lotIds) {
                             ...LotItemFragment
                         }
