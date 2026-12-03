@@ -6,7 +6,7 @@ import dotenv
 import demjson3
 from datetime import datetime
 from collections import defaultdict
-from urllib.parse import urlparse, parse_qs, unquote_plus
+from urllib.parse import urljoin, urlparse, parse_qs, unquote_plus
 from wine_spider.helpers.continent_parser import country_name, region_to_country
 from wine_spider.helpers.christies.results_parser import parse_results_cards
 from wine_spider.items import AuctionItem, LotItem
@@ -37,6 +37,13 @@ FILTER_RETRY_BASE_DELAY = float(os.getenv("CHRISTIES_FILTER_RETRY_BASE_DELAY", "
 
 def filter_retry_delay(retry_count):
     return 0 if retry_count <= 0 else min(FILTER_RETRY_BASE_DELAY * 2 ** (retry_count - 1), 600)
+
+def lot_page_url(api_url, lot_url):
+    """The lot's own page; the API gives it relative on onlineonly, with a ?ldp_breadcrumb query."""
+    if not lot_url:
+        return None
+    return urljoin(api_url, lot_url).split("?", 1)[0]
+
 
 class ChristiesSpider(scrapy.Spider):
     name = "christies_spider"
@@ -210,7 +217,7 @@ class ChristiesSpider(scrapy.Spider):
             lot_item["sold"] = True if lot.get("price_realised") else False
             lot_item["sold_date"] = datetime.fromisoformat(lot.get("end_date")).date() if lot.get("end_date") and lot_item['sold'] else None
             lot_item["success"] = True
-            lot_item["url"] = response.url
+            lot_item["url"] = lot_page_url(response.url, lot.get("url"))
 
             try:
                 volume, unit = parse_qty_and_unit_from_secondary_title(lot.get("title_secondary_txt", None))

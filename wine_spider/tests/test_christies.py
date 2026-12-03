@@ -207,6 +207,20 @@ class TestChristiesLotIds(unittest.TestCase):
         self.assertEqual(detail["lot_id"], "31303#24697_280563")
         self.assertEqual(lot["auction_id"], "31303#24697")
 
+    def test_lot_url_is_the_lot_page_not_the_api(self):
+        from wine_spider.spiders.christies import lot_page_url
+        self.assertEqual(
+            lot_page_url("https://www.christies.com/api/discoverywebsite/auctionpages/lotsearch?saleid=1",
+                         "https://www.christies.com/en/lot/lot-4908400?ldp_breadcrumb=back"),
+            "https://www.christies.com/en/lot/lot-4908400",
+        )
+        self.assertEqual(
+            lot_page_url("https://onlineonly.christies.com/sale/searchLots?saleid=3817",
+                         "/s/fine-rare-wines/mixed-chateau-lafite-rothschild-1/264085?ldp_breadcrumb=back"),
+            "https://onlineonly.christies.com/s/fine-rare-wines/mixed-chateau-lafite-rothschild-1/264085",
+        )
+        self.assertIsNone(lot_page_url("https://x/api", None))
+
 
 from wine_spider.spiders import christies as christies_module
 
