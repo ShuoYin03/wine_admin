@@ -432,3 +432,9 @@ class TestSteinfelsLotsAPI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_lot_page_url_has_no_listing_query():
+    # The page with the listing's $page/$goto query never leaves "Loading..." in a browser.
+    from wine_spider.services.steinfels_client import SteinfelsClient
+    assert SteinfelsClient().get_lot_page_url("81649", "625") == "https://auktionen.steinfelsweine.ch/en-us/auctions/lots/81649"

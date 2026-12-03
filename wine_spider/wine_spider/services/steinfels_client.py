@@ -75,7 +75,7 @@ class SteinfelsClient:
         return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots?$page=1&$maxpagesize=20&$sortby=lot_number&$sortdir=asc&cat_id={auction_catalog_id}"
     
     def get_lot_page_url(self, lot_id: str, auction_catalog_id: str) -> str:
-        return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots/{lot_id}?$page=1&$maxpagesize=20&$sortby=lot_number&$sortdir=asc&cat_id={auction_catalog_id}&$goto={lot_id}"
+        return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots/{lot_id}"
 
     def get_lot_api_url(self, auction_catalog_id: str, page: int = 1) -> str:
         return f"https://auktionen.steinfelsweine.ch/api/lots?cat_id={auction_catalog_id}&my=false&s=&consignments_only=false&%24sortby=lot_number&%24sortdir=asc&%24page={page}&%24maxpagesize=100"
