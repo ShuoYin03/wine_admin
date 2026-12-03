@@ -471,6 +471,18 @@ class TestSothebysAlgoliaFlow(unittest.TestCase):
         self.assertIs(results[1], lot_detail)
         self.assertEqual(results[2].url, "http://localhost:5000/match")
 
+    def test_lot_url_without_slug_uses_auction_url_and_lot_id(self):
+        self.spider.auction_urls()["a-1"] = "https://www.sothebys.com/en/buy/auction/2018/whisky-moutai-online"
+        self.assertEqual(
+            self.spider.lot_url({"auctionId": "a-1", "slug": None}, "00356ea4"),
+            "https://www.sothebys.com/en/buy/auction/2018/whisky-moutai-online/00356ea4",
+        )
+        self.assertEqual(
+            self.spider.lot_url({"auctionId": "a-1", "slug": "/en/buy/auction/2018/x/y"}, "00356ea4"),
+            f"{self.spider.base_url}/en/buy/auction/2018/x/y",
+        )
+        self.assertIsNone(self.spider.lot_url({"auctionId": "other", "slug": None}, "z"))
+
     def test_handle_lwin_response_reads_wrapped_match_payload(self):
         lot = LotItem()
         lot["external_id"] = "auction-1_lot-raw-1"

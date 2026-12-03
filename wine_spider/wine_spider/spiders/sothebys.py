@@ -96,6 +96,7 @@ class SothebysSpider(scrapy.Spider):
         data = [(asset_data.get("vikingId"), asset_data.get("url")) for _, asset_data in data.items()]
 
         for viking_id, url in data:
+            self.auction_urls()[viking_id] = url
             if TARGET_AUCTION_IDS and viking_id not in TARGET_AUCTION_IDS:
                 self.logger.debug(f"Auction {viking_id} is not in BACKFILL_AUCTION_IDS. Skipping...")
                 continue
@@ -284,7 +285,7 @@ class SothebysSpider(scrapy.Spider):
             lot['region'] = item['Region'][0] if 'Region' in item else None
             lot['country'] = item['Country'][0] if 'Country' in item else None
             lot['success'] = True
-            lot['url'] = f"{self.base_url}{item['slug']}"
+            lot['url'] = self.lot_url(item, source_lot_id)
             try:
                 lot['volume'], lot['unit'] = parse_volume_and_unit_from_title(item['title'])
             except (NoPreDefinedVolumeIdentifierException,
@@ -429,6 +430,22 @@ class SothebysSpider(scrapy.Spider):
                 },
                 dont_filter=True
             )
+
+    def auction_urls(self):
+        if not hasattr(self, "_auction_urls"):
+            self._auction_urls = {}
+        return self._auction_urls
+
+    def lot_url(self, item, source_lot_id):
+        if item.get('slug'):
+            return f"{self.base_url}{item['slug']}"
+        # Some older auctions have no lot slug in Algolia; the lot page answers at <auction url>/<lot id>.
+        auction_url = self.auction_urls().get(item['auctionId'])
+        if not auction_url:
+            return None
+        if auction_url.startswith("/"):
+            auction_url = f"{self.base_url}{auction_url}"
+        return f"{auction_url.rstrip('/')}/{source_lot_id}"
 
     def parse_lot_card_bid_state(self, item):
         bid_state = item.get("bidState") or {}
