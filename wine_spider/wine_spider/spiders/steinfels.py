@@ -19,7 +19,7 @@ class SteinfelsSpider(BaseAuctionSpider):
     )
 
     custom_headers = {
-        "x-api-version": "1.15",
+        "X-API-Version": "2.3",
     }
 
     def __init__(self, *args, **kwargs):

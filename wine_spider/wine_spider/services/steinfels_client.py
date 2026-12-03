@@ -203,6 +203,11 @@ class SteinfelsClient:
             return lots
 
         classification_context = self.build_classification_context(response)
+        part_dates = {
+            part.get("id"): extract_date(part.get("startAt"))
+            for part in response.get("@related", {}).get("parts") or []
+            if part.get("startAt")
+        }
 
         for lot in response.get("items", []):
             parse_result = parse_description(lot.get("description"))
@@ -235,6 +240,9 @@ class SteinfelsClient:
                 else description_high_estimate or lot.get("basePrice")
             )
             lot_item['sold'] = lot.get("state") == "sold"
+            lot_item['sold_date'] = (
+                part_dates.get(lot.get("auctionCatalogPartId")) if lot_item['sold'] else None
+            )
             lot_item['success'] = True
             lot_item['url'] = self.get_lot_page_url(
                 lot_id=lot.get("id"), 

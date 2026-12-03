@@ -10,7 +10,7 @@ from wine_spider.helpers.steinfels.description_parser import parse_description
 from wine_spider.services.steinfels_client import SteinfelsClient
 
 AUCTION_API_URL = "https://auktionen.steinfelsweine.ch/api/auctions?archived=true"
-HEADERS = {"x-api-version": "1.15"}
+HEADERS = {"X-API-Version": "2.3"}
 
 
 class RecordingLotInformationFinder:
@@ -285,6 +285,28 @@ class TestSteinfelsLotTypeClassification(unittest.TestCase):
         self.assertEqual(lot_item["region"], "Ribera del Duero")
         self.assertEqual(lot_item["country"], "Spain")
         self.assertEqual(lot_detail_items[0]["lot_producer"], "Alion")
+
+
+class TestSteinfelsSoldDate(unittest.TestCase):
+    def make_response(self):
+        sold = make_lot(1, "<b>Bordeaux</b><br>Wine, 2015<br><b>1 Flasche</b><br>")
+        sold.update({"state": "sold", "auctionCatalogPartId": 501})
+        unsold = make_lot(2, "<b>Bordeaux</b><br>Wine, 2015<br><b>1 Flasche</b><br>")
+        unsold.update({"state": "unsold", "auctionCatalogPartId": 501})
+        response = make_lots_response(sold, unsold)
+        response["@related"]["parts"] = [
+            {"id": 500, "startAt": "2025-01-23T09:00:00+00:00"},
+            {"id": 501, "startAt": "2025-01-24T09:00:00+00:00"},
+        ]
+        return response
+
+    def test_sold_lot_gets_its_session_date(self):
+        results = SteinfelsClient().parse_lot_api_response(self.make_response(), "480", "test")
+        self.assertEqual(str(results[0][0]["sold_date"]), "2025-01-24")
+
+    def test_unsold_lot_has_no_sold_date(self):
+        results = SteinfelsClient().parse_lot_api_response(self.make_response(), "480", "test")
+        self.assertIsNone(results[1][0]["sold_date"])
 
 
 class TestSteinfelsAuctionAPI(unittest.TestCase):
