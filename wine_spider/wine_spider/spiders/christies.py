@@ -6,7 +6,9 @@ import dotenv
 import demjson3
 from datetime import datetime
 from collections import defaultdict
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote_plus
+from wine_spider.helpers.continent_parser import country_name, region_to_country
+from wine_spider.helpers.christies.results_parser import parse_results_cards
 from wine_spider.items import AuctionItem, LotItem
 from wine_spider.spiders.logging_utils import build_spider_log_file
 from wine_spider.helpers import (
@@ -25,7 +27,16 @@ from wine_spider.spiders.base_auction_spider import should_skip_existing_auction
 
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
-FILTER_RETRY_TIMES = int(os.getenv("CHRISTIES_FILTER_RETRY_TIMES", "2"))
+# comma-separated "saleId#saleNumber" list; when set, only these auctions are crawled
+ONLY_AUCTIONS = {a for a in os.getenv("CHRISTIES_AUCTION_IDS", "").split(",") if a}
+FILTER_RETRY_TIMES = int(os.getenv("CHRISTIES_FILTER_RETRY_TIMES", "6"))
+# Christie's answers HTTP 400 to valid filter requests for stretches of time; the same
+# request succeeds later, so each retry waits longer: 30s, 60s, ... capped at 10 minutes
+FILTER_RETRY_BASE_DELAY = float(os.getenv("CHRISTIES_FILTER_RETRY_BASE_DELAY", "30"))
+
+
+def filter_retry_delay(retry_count):
+    return 0 if retry_count <= 0 else min(FILTER_RETRY_BASE_DELAY * 2 ** (retry_count - 1), 600)
 
 class ChristiesSpider(scrapy.Spider):
     name = "christies_spider"
@@ -46,86 +57,64 @@ class ChristiesSpider(scrapy.Spider):
         self.lot_information_finder = LotInformationFinder()
 
     def start_requests(self):
-        year_list = [i for i in range(2007, datetime.now().year + 1)]
-
-        for year in year_list:
+        # each results page lists wine sales from that month to the end of its year;
+        # Scrapy's duplicate filter drops sales seen on an earlier month's page
+        for year in range(2007, datetime.now().year + 1):
             for month in range(1, 13):
-                url = f"https://www.christies.com/en/results?year={year}&filters=|category_14|&month={month}"
-
                 yield scrapy.Request(
-                    url=url,
-                    callback=self.parse
+                    url=f"https://www.christies.com/en/results/{year}/{month:02d}?category=14",
+                    callback=self.parse,
                 )
 
     def parse(self, response):
-        match = re.search(r'window\.chrComponents\.calendar\s*=\s*({.*?});\s*\n', response.text, re.DOTALL)
-        if not match:
-            self.logger.error("calendar not found")
+        cards = parse_results_cards(response.text)
+        if cards is None:
+            self.logger.error("calendar not found: %s", response.url)
             return
 
-        data = demjson3.decode(match.group(1))
-        events = data.get('data', {}).get('events', [])
+        for card in cards:
+            try:
+                sale_id, sale_number = card["sale_id"], card["sale_number"]
+                if not sale_number or not sale_id:
+                    raise ValueError("Sale number or Sale ID is missing")
+                auction_id = f"{sale_id}#{sale_number}"
+                if ONLY_AUCTIONS and auction_id not in ONLY_AUCTIONS:
+                    continue
+                if should_skip_existing_auction_record(
+                    auction_id,
+                    auctions_client,
+                    lot_client=lots_client,
+                    full_fetch=FULL_FETCH == "True",
+                    logger=self.logger,
+                ):
+                    continue
 
-        for event in events:
-            filters = event.get("filter_ids", "")
-
-            if "category_14" in filters:
                 auctionItem = AuctionItem()
-                auctionItem["auction_title"] = event.get("title_txt", None)
+                auctionItem["external_id"] = auction_id
+                auctionItem["auction_title"] = card["title"]
                 auctionItem["auction_house"] = "Christie's"
-                auctionItem["city"] = event.get("location_txt", None)
+                auctionItem["city"] = card["location"]
                 auctionItem["continent"] = find_continent(auctionItem["city"])
-                start_date = event.get("start_date", None)
-                end_date = event.get("end_date", None)
-                auctionItem["start_date"] = datetime.fromisoformat(start_date).date()
-                auctionItem["end_date"] = datetime.fromisoformat(end_date).date()
-                auctionItem["year"] = auctionItem["start_date"].year if start_date else None
-                auctionItem["quarter"] = auctionItem["start_date"].month // 4 + 1 if start_date else None
-                auctionItem["auction_type"] = "LIVE" if event.get("is_live", None) else "PAST"
-                auctionItem["url"] = event.get("landing_url", None)
+                auctionItem["start_date"] = datetime.fromisoformat(card["start_date"]).date()
+                auctionItem["end_date"] = datetime.fromisoformat(card["end_date"] or card["start_date"]).date()
+                auctionItem["year"] = auctionItem["start_date"].year
+                auctionItem["quarter"] = auctionItem["start_date"].month // 4 + 1
+                auctionItem["auction_type"] = "PAST"
+                auctionItem["url"] = card["url"]
+                yield auctionItem
 
-                try:
-                    if "onlineonly.christies.com" in auctionItem["url"]:
-                        parsed = urlparse(auctionItem["url"])
-                        qs = parse_qs(parsed.query)
-                        sale_id = qs.get("SaleID", [None])[0]
-                        sale_number = qs.get("SaleNumber", [None])[0]
-                    elif "www.christies.com" in auctionItem["url"]:
-                        sale_id = int(auctionItem["url"].split("/")[-2].split("-")[-1])
-                        sale_number_text = event.get("subtitle_txt", None)
-                        sale_number = int(sale_number_text.split(" ")[2])
-                    else:
-                        raise ValueError("Invalid URL format")
-                    
-                    if not sale_number or not sale_id:
-                        raise ValueError("Sale number or Sale ID is missing")
-                    
-                    auction_id = f"{sale_id}#{sale_number}"
-                    if should_skip_existing_auction_record(
-                        auction_id,
-                        auctions_client,
-                        lot_client=lots_client,
-                        full_fetch=FULL_FETCH == "True",
-                        logger=self.logger,
-                    ):
-                        continue
+                yield scrapy.Request(
+                    url=auctionItem["url"],
+                    callback=self.parse_auctions,
+                    meta={
+                        "auction_id": auction_id,
+                        "sale_id": sale_id,
+                        "sale_number": sale_number,
+                    },
+                )
+            except Exception as e:
+                self.logger.error(f"Error parsing auction: {e}")
 
-                    auctionItem["external_id"] = auction_id
-                    yield auctionItem
-
-                    yield scrapy.Request(
-                        url=auctionItem["url"],
-                        callback=self.parse_auctions,
-                        meta={
-                            "auction_id": auctionItem["external_id"],
-                            "sale_id": sale_id,
-                            "sale_number": sale_number,
-                        }
-                    )
-
-                except Exception as e:
-                    self.logger.error(f"Error parsing auction: {e}")      
-                    
     def parse_auctions(self, response):
         sale_id = response.meta.get("sale_id")
         if response.url.split("/")[-1].strip().isdigit():
@@ -260,7 +249,9 @@ class ChristiesSpider(scrapy.Spider):
         lots_data = []
         filter_error = None
         if response.status >= 400:
-            filter_error = f"HTTP {response.status}"
+            cookie = response.request.headers.get(b"Cookie") or b""
+            body = re.sub(r"\s+", " ", response.text[:200]) if response.body else ""
+            filter_error = f"HTTP {response.status} (cookie {len(cookie)} bytes, body: {body!r})"
         else:
             try:
                 lots_data = response.json().get("lots", [])
@@ -367,6 +358,7 @@ class ChristiesSpider(scrapy.Spider):
                 meta={
                     "handle_httpstatus_list": [400],
                     "filter_retry_count": filter_retry_count,
+                    "delay_seconds": filter_retry_delay(filter_retry_count),
                     "auction_id": auction_id,
                     "sale_id": sale_id,
                     "sale_number": sale_number,
@@ -384,6 +376,7 @@ class ChristiesSpider(scrapy.Spider):
                 meta={
                     "handle_httpstatus_list": [400],
                     "filter_retry_count": filter_retry_count,
+                    "delay_seconds": filter_retry_delay(filter_retry_count),
                     "auction_id": auction_id,
                     "sale_id": sale_id,
                     "sale_number": sale_number,
@@ -397,12 +390,20 @@ class ChristiesSpider(scrapy.Spider):
 
     def add_data(self, filter, lot_item, lot_detail_info):
         type = filter.split("{")[0]
-        data = filter.split("{")[1].split("}")[0]
+        # filter ids are URL-encoded: "CoaArtists{Ch%c3%a2teau+d%27Yquem}"
+        data = unquote_plus(filter.split("{")[1].split("}")[0])
         field = map_filter_to_field(type)
         if field == "lot_producer":
             lot_detail_info[field].append(data)
         elif field == "region":
-            lot_item["region"] = data
+            # the "Origin" filter mixes countries and regions: "France", "Bordeaux", "Burgundy"
+            country = country_name(data)
+            if country:
+                lot_item["country"] = country
+            else:
+                lot_item["region"] = data
+                if not lot_item.get("country"):
+                    lot_item["country"] = region_to_country(data)
         elif field == "country":
             lot_item["country"] = data
         elif field == "wine_colour":

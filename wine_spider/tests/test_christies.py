@@ -25,63 +25,31 @@ HEADERS = {
 }
 
 # November 2024 had a wine auction — reliable test month
-CALENDAR_URL = "https://www.christies.com/en/results?year=2024&filters=|category_14|&month=11"
+CALENDAR_URL = "https://www.christies.com/en/results/2024/11?category=14"
+from wine_spider.helpers.christies.results_parser import parse_results_cards
 
 
 class TestChristiesCalendarPage(unittest.TestCase):
-    """Verify the Christie's calendar page still embeds the expected JSON."""
+    """Verify the Christie's results calendar still streams sale cards in its Next.js payload."""
 
     @classmethod
     def setUpClass(cls):
         cls.response = live_html(CALENDAR_URL, headers=HEADERS, timeout=20)
-        match = re.search(
-            r'window\.chrComponents\.calendar\s*=\s*({.*?});\s*\n',
-            cls.response.text,
-            re.DOTALL,
-        )
-        cls.calendar_match = match
-        cls.calendar_data = demjson3.decode(match.group(1)) if match else None
+        cls.cards = parse_results_cards(cls.response.text)
 
     def test_page_loads(self):
         self.assertGreater(len(self.response.body), 0)
 
-    def test_calendar_json_embedded(self):
-        self.assertIsNotNone(
-            self.calendar_match,
-            "Pattern 'window.chrComponents.calendar' not found in page — Christie's may have changed their JS structure",
-        )
+    def test_calendar_payload_found(self):
+        self.assertIsNotNone(self.cards, "No sale cards payload — Christie's may have changed the results page")
 
-    def test_calendar_has_events_key(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        self.assertIsInstance(events, list, "'data.events' should be a list")
-
-    def test_wine_events_have_required_fields(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        wine_events = [e for e in events if "category_14" in e.get("filter_ids", "")]
-        if not wine_events:
-            self.skipTest("No wine events found in this month — try a different month")
-
-        for event in wine_events[:3]:
-            self.assertIn("title_txt", event, "Event missing 'title_txt'")
-            self.assertIn("start_date", event, "Event missing 'start_date'")
-            self.assertIn("landing_url", event, "Event missing 'landing_url'")
-
-    def test_event_start_date_is_parseable(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        wine_events = [e for e in events if "category_14" in e.get("filter_ids", "")]
-        if not wine_events:
-            self.skipTest("No wine events in this month")
-        for event in wine_events[:3]:
-            start = event.get("start_date")
-            if start:
-                parsed = datetime.fromisoformat(start)
-                self.assertIsNotNone(parsed)
+    def test_wine_sales_have_required_fields(self):
+        if not self.cards:
+            self.skipTest("No sale cards")
+        for card in self.cards[:3]:
+            for field in ("sale_id", "sale_number", "title", "start_date", "url"):
+                self.assertTrue(card[field], f"card missing {field}")
+            self.assertIsNotNone(datetime.fromisoformat(card["start_date"]))
 
 
 class TestChristiesAuctionPage(unittest.TestCase):
@@ -240,6 +208,9 @@ class TestChristiesLotIds(unittest.TestCase):
         self.assertEqual(lot["auction_id"], "31303#24697")
 
 
+from wine_spider.spiders import christies as christies_module
+
+
 class TestChristiesFilterFlow(unittest.TestCase):
     def make_spider(self):
         spider = ChristiesSpider.__new__(ChristiesSpider)
@@ -347,7 +318,7 @@ class TestChristiesFilterFlow(unittest.TestCase):
         response = self.make_filter_response(
             status=400,
             all_filters=["Producer{Yquem}"],
-            retry_count=2,
+            retry_count=christies_module.FILTER_RETRY_TIMES,
         )
 
         results = list(spider.parse_filters(response))
@@ -359,7 +330,7 @@ class TestChristiesFilterFlow(unittest.TestCase):
 
     def test_parse_filters_yields_lots_after_last_400_filter_response(self):
         spider = self.make_spider()
-        response = self.make_filter_response(status=400, all_filters=[], retry_count=2)
+        response = self.make_filter_response(status=400, all_filters=[], retry_count=christies_module.FILTER_RETRY_TIMES)
 
         results = list(spider.parse_filters(response))
 

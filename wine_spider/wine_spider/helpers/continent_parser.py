@@ -109,6 +109,15 @@ _REGION_TO_COUNTRY = {
 def region_to_country(region):
     return _REGION_TO_COUNTRY.get(_region_key(region))
 
+
+_COUNTRY_ALIASES = {"usa": "United States", "us": "United States", "england": "United Kingdom", "uk": "United Kingdom"}
+_COUNTRY_NAMES = {_region_key(country): country for country in _REGION_COUNTRIES} | _COUNTRY_ALIASES
+
+
+def country_name(text):
+    """The country this text names ("France", "USA"), or None when it is not a country."""
+    return _COUNTRY_NAMES.get(_region_key(text))
+
 def producer_to_country(producer):
     producer_to_country = {
         "Chateau Lafite Rothschild": "France",
