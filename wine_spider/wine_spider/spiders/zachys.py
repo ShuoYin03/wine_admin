@@ -270,6 +270,7 @@ class ZachysSpider(BaseAuctionSpider):
 
                 lot_item['auction_id'] = auction_id
                 lot_item['external_id'] = build_lot_external_id(auction_id, lot_id)
+                lot_item['url'] = self.lot_page_url(lot_link.get("href"))
                 currency_el = lot.select_one("span[class^=scur]")
                 currency = currency_el.get_text(strip=True).strip() if currency_el else None
                 lot_item['original_currency'] = symbol_to_currency(currency) if currency else None
@@ -400,7 +401,9 @@ class ZachysSpider(BaseAuctionSpider):
                     if not country:
                         lot_item['country'] = region_to_country(region) or producer_to_country(producer)
                     lot_item['success'] = True
-                    lot_item['url'] = self.clean_excel_value(row.get("URL"))
+                    excel_url = self.lot_page_url(self.clean_excel_value(row.get("URL")))
+                    if excel_url or not lot_item.get('url'):
+                        lot_item['url'] = excel_url
 
                     if vintage == "Mixed":
                         lot_vintage_detail = extract_lot_detail_info(lot_details, mode="vintage")
@@ -452,6 +455,13 @@ class ZachysSpider(BaseAuctionSpider):
         finally:
             if page:
                 await page.close()
+
+    @staticmethod
+    def lot_page_url(value):
+        # The catalogue spreadsheet's URL column holds only the cell text ("Lot 1001").
+        if not isinstance(value, str) or not value.startswith("http"):
+            return None
+        return value.split("?")[0]
 
     @staticmethod
     def build_empty_lot_record():

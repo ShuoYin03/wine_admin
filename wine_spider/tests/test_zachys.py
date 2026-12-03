@@ -277,3 +277,44 @@ class TestZachysCategoryEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_zachys_lot_url_comes_from_catalog_link_not_spreadsheet_text(monkeypatch):
+    spider = ZachysSpider()
+    spider.lot_information_finder = object()
+    lot_url = "https://bid.zachys.com/lot-details/index/catalog/161/lot/105124/Groupe-Duclot-2014"
+    html = f"""
+    <div class="list-cols info-col">
+      <a class="auc-lot-link" href="{lot_url}?url=%2Fauctions%2Fcatalog%2Fid%2F161">Lot #1001</a>
+    </div>
+    """.encode()
+    page_request = Request(
+        "https://bid.zachys.com/auctions/catalog/id/161/x",
+        meta={"auction_id": "zachys_161", "catalog_id": "161"},
+    )
+    page_response = HtmlResponse(page_request.url, body=html, encoding="utf-8", request=page_request)
+    requests_out = asyncio.run(collect_async_items(spider.get_excel_and_info(page_response)))
+    lots = requests_out[0].meta["lots"]
+    assert lots["1001"]["lot_item"]["url"] == lot_url
+
+    monkeypatch.setattr(
+        "wine_spider.spiders.zachys.pd.read_excel",
+        lambda *args, **kwargs: pd.DataFrame(
+            [{"Lot": 1001.0, "Lot Title": "Groupe Duclot 2014", "Size": "750ML", "Lot Details": "",
+              "Qty": 8, "Low Estimate": 4600, "High Estimate": 7000, "Region": "Bordeaux",
+              "Country": "France", "Producer": "Groupe Duclot", "Vintage": "2014", "Class": "Red",
+              "URL": "Lot 1001"}]
+        ),
+    )
+    request = Request(
+        "https://bid.zachys.com/downloads/auction/161/test.xls",
+        meta={"auction_id": "zachys_161", "lots": lots},
+    )
+    items = asyncio.run(collect_async_items(spider.parse_excel(TextResponse(request.url, body=b"", request=request))))
+    lot_items = [item for item in items if isinstance(item, LotItem)]
+    assert lot_items[0]["url"] == lot_url
+
+
+def test_zachys_spreadsheet_text_is_not_stored_as_url():
+    assert ZachysSpider.lot_page_url("Lot 1001") is None
+    assert ZachysSpider.lot_page_url(None) is None
