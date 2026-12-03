@@ -84,6 +84,7 @@ class BagheraSpider(BaseAuctionSpider):
             "currency": response.css("select.form-control#change_devise option[selected]::text").get(),
             "pdf_url": self.extract_sale_results_pdf_url(response),
             "lots": {},
+            "sale_date": self.sale_date(auction_info),
         }
         yield from self.handle_listing_page(response, state, page=1)
 
@@ -181,6 +182,10 @@ class BagheraSpider(BaseAuctionSpider):
             text = self.pdf_parser.parse(response.body)
             for line in iter_result_lines(text, set(state["lots"])):
                 self.apply_pdf_sale_result_line(state["lots"], line)
+            # single-day sales: a lot sold in the PDF was sold on the sale date
+            for lot in state["lots"].values():
+                if lot.get("lot_item") and lot["lot_item"].get("sold"):
+                    lot["lot_item"]["sold_date"] = state.get("sale_date")
         yield from self.lot_detail_requests(state)
 
     def parse_pdf_error(self, failure):
@@ -403,6 +408,10 @@ class BagheraSpider(BaseAuctionSpider):
         lot_item["sub_region"] = sub_region if sub_region else None
 
         return lot_detail_items
+
+    def sale_date(self, auction_info):
+        text = (auction_info.css("li:nth-child(2) span::text").get() or "").strip()
+        return parser.parse(text.split(" (")[0].strip()).date() if text else None
 
     def parse_auction(self, auction_info, auction_title, url, auction_id):
         # li 2: "03 July 2024 01:00 PM (Europe/Paris)" -- the bracket is a time zone, not the venue.

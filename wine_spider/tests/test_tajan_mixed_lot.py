@@ -110,3 +110,22 @@ def test_truncated_or_mixed_listing_titles_go_to_detail_page(monkeypatch):
     assert spider.parse_lot_from_listing_when_confident(
         {"lot_name": "Ensemble de 2 bouteilles 1 bouteille Château TALBOT, Saint-Julien 1971"}
     ) is None
+
+
+def test_sold_lot_gets_sale_date_unsold_does_not():
+    from scrapy.http import HtmlResponse
+    from wine_spider.spiders.tajan import TajanSpider
+
+    spider = TajanSpider.__new__(TajanSpider)
+    spider.discovered_auctions()["tajan_a"] = ({"start_date": "2024-05-14"}, "u")
+    spider.apply_volume_from_lot_name = lambda *a: None
+
+    def lot(price):
+        realized = f'<div class="realized mb-2"><span>€{price}</span></div>' if price else ""
+        html = (f'<div><h2 class="lot-title-block"><a href="/lot/1">1 : 6 bouteilles Château TALBOT 1990</a></h2>'
+                f'<p class="lot-estimate">Estimation : €100 - 200</p>{realized}</div>')
+        response = HtmlResponse(url="https://www.tajan.com/x", body=html.encode(), encoding="utf-8")
+        return spider.build_lot_item_from_listing(response.css("div")[0], "tajan_a", response)
+
+    assert lot("150")["sold_date"] == "2024-05-14"
+    assert lot(None)["sold_date"] is None

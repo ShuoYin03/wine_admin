@@ -391,6 +391,8 @@ class TajanSpider(BaseAuctionSpider):
         lot_item["low_estimate"] = low_estimate
         lot_item["high_estimate"] = high_estimate
         lot_item["sold"] = lot_item["end_price"] is not None and lot_item["end_price"] > 0
+        # Tajan sales are single-day; a sold lot was sold on the sale date
+        lot_item["sold_date"] = self.auction_start_date(auction_id) if lot_item["sold"] else None
         lot_item["success"] = True
 
         url = lot.css("h2.lot-title-block a::attr(href)").get()
@@ -679,6 +681,10 @@ class TajanSpider(BaseAuctionSpider):
         if not hasattr(self, "progress_tracker"):
             self.progress_tracker = TajanProgressTracker()
         return self.progress_tracker
+
+    def auction_start_date(self, auction_id):
+        found = self.discovered_auctions().get(auction_id)
+        return found[0].get("start_date") if found else None
 
     def discovered_auctions(self):
         if not hasattr(self, "discovered_auction_items"):
