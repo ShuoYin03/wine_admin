@@ -16,6 +16,7 @@ from wine_spider.helpers import (
     BonhamsLotParser,
     region_to_country,
 )
+from wine_spider.helpers.bonhams.geography import lot_geography
 from wine_spider.helpers.bonhams.quantity_line import (
     JEROBOAM_UNITS,
     jeroboam_size_ml,
@@ -183,12 +184,11 @@ class BonhamsClient:
             unit_words = {unit for _, unit in quantity_parts}
             single_unit_format = unit_words.pop() if len(unit_words) == 1 else None
             for component in components:
-                region_list.append(component.region) if component.region else None
-                inferred_country = (
-                    self.lot_parser.infer_country(component.region) or region_to_country(component.region)
-                    if component.region else None
-                )
-                country_list.append(inferred_country) if inferred_country else None
+                region, country = lot_geography(component.region, [component.details, component.title])
+                if region and not country:
+                    country = self.lot_parser.infer_country(region)
+                region_list.append(region) if region else None
+                country_list.append(country) if country else None
 
                 lot_detail_item = LotDetailItem()
                 lot_detail_item['lot_id'] = lot_item['external_id']
@@ -197,6 +197,11 @@ class BonhamsClient:
                 lot_detail_item['unit_format'] = component.unit_format or single_unit_format
                 lot_detail_items.append(lot_detail_item)
 
+            if not region_list:
+                # no component named a place; the lot title may ("... , Pauillac (6)")
+                region, country = lot_geography(None, [document.get("title")])
+                region_list += [region] if region else []
+                country_list += [country] if country else []
             if region_list:
                 lot_item['region'] = Counter(region_list).most_common(1)[0][0]
             if country_list:

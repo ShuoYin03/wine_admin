@@ -38,6 +38,8 @@ class BonhamsLotComponent:
     vintage: str | None
     unit_format: str | None
     region: str | None
+    # the catalogue's italic line under the name: appellation or producer ("Pauillac", "Guigal")
+    details: str | None = None
 
 
 class BonhamsLotParser:
@@ -89,12 +91,12 @@ class BonhamsLotParser:
         component_sources = self._extract_catalog_components(catalog_desc)
         if not component_sources:
             component_sources = [
-                (component_title, None)
+                (component_title, None, None)
                 for component_title in self._split_title_components(title or "")
             ]
 
         if not component_sources and title:
-            component_sources = [(self._clean_text(title), None)]
+            component_sources = [(self._clean_text(title), None, None)]
 
         return [
             BonhamsLotComponent(
@@ -103,8 +105,9 @@ class BonhamsLotParser:
                 vintage=self.extract_vintage(component_title),
                 unit_format=self.extract_unit_format(component_title),
                 region=region,
+                details=details,
             )
-            for component_title, region in component_sources
+            for component_title, region, details in component_sources
             if component_title
         ]
 
@@ -145,7 +148,7 @@ class BonhamsLotParser:
     def _extract_catalog_components(
         self,
         catalog_desc: str | None,
-    ) -> list[tuple[str, str | None]]:
+    ) -> list[tuple[str, str | None, str | None]]:
         if not catalog_desc:
             return []
 
@@ -156,18 +159,21 @@ class BonhamsLotParser:
             details = match.group("details") or ""
             region_match = self._region_re.search(details)
             region = self._clean_text(region_match.group("region")) if region_match else None
+            # the first line under the name; the rest is condition notes
+            first_line = re.split(r"<br\s*/?>", details, flags=re.IGNORECASE)
+            italic = next((self._html_text(line) for line in first_line if self._html_text(line)), None)
             # 2008-2010 US catalogues list every wine in one bold line:
             # "2004 X, ..., (2 Bottles);2003 Y, ..., (3 Half-Bottles)"
             for part in self._wine_list_separator_re.split(title):
                 if part.strip():
-                    components.append((part.strip(), region))
+                    components.append((part.strip(), region, italic))
 
         if components:
             return components
 
         selector = Selector(text=catalog_desc)
         return [
-            (self._clean_text(title), None)
+            (self._clean_text(title), None, None)
             for title in selector.css("b::text, B::text").getall()
             if self._clean_text(title)
         ]

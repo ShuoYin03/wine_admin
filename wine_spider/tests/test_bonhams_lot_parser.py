@@ -179,8 +179,8 @@ def _lot_response(**document):
 
 def test_sale_location_is_not_used_as_wine_region_or_country():
     [(lot_item, _)] = BonhamsClient().parse_lot_api_response(_lot_response())
-    assert lot_item["region"] is None
-    assert lot_item["country"] is None
+    # the sale is in the United Kingdom; the wine is a Champagne
+    assert (lot_item["region"], lot_item["country"]) == ("Champagne", "France")
 
 
 def test_lot_url_is_built_from_auction_lot_and_slug():
@@ -368,3 +368,39 @@ def test_miniature_does_not_hide_the_bottle_size():
     assert stated_bottle_size_ml(
         "Accompanied by a 50ml miniture and crystal tumbler. Level: into neck. 700ml. Single Malt<br />1 bottle"
     ) == 700
+
+
+def test_italic_appellation_line_gives_region_and_country():
+    response = _lot_response(
+        title="Chateau Pichon Baron 1989 (10 bottles)",
+        catalogDesc='<div class="LotDesc"><B>Chateau Pichon Baron 1989</B><I></I><br /><i>Pauillac, 2eme Cru Classe<br />u: into neck</i><br />10 bottles</div>',
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["region"], lot_item["country"]) == ("Bordeaux", "France")
+
+
+def test_region_line_naming_a_country_sets_the_country():
+    response = _lot_response(
+        title="Karuizawa 1984 (1)",
+        catalogDesc='<div class="LotDesc"><B>Karuizawa 1984</B><I><br />Region: Japan</I></div>',
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["region"], lot_item["country"]) == ("Japan", "Japan")
+
+
+def test_title_without_catalogue_place_uses_title_names():
+    response = _lot_response(
+        title="Springbank-32 year old",
+        catalogDesc='<div class="LotDesc"><B> Springbank-32 year old</B><I><br />Distilled and bottled by J &amp; A Mitchell</I><br />1 bottle</div>',
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["region"], lot_item["country"]) == ("Campbeltown", "Scotland")
+
+
+def test_unknown_wine_keeps_region_and_country_empty():
+    response = _lot_response(
+        title="Paleo Rosso 1998 (12)",
+        catalogDesc='<div class="LotDesc"><B>Paleo Rosso 1998</B><I></I><br />12 bottles</div>',
+    )
+    [(lot_item, _)] = BonhamsClient().parse_lot_api_response(response)
+    assert (lot_item["region"], lot_item["country"]) == (None, None)
