@@ -372,7 +372,10 @@ class SothebysSpider(scrapy.Spider):
         combined_lot_items = response.meta.get("combined_lot_items")
         lot_card_ids_by_external_id = response.meta.get("lot_card_ids_by_external_id") or {}
         try:
-            data = response.json()['data']['auction']['lot_ids']
+            auction = response.json()['data']['auction']
+            data = auction['lot_ids']
+            # Live sales leave closingTime null on every lot; the sale closed on the auction's closed date.
+            auction_closed = (auction.get('dates') or {}).get('closed')
         except Exception as e:
             self.logger.error(f"Failed to parse Sotheby's lot card response: {e}")
             for lot in lots:
@@ -398,6 +401,8 @@ class SothebysSpider(scrapy.Spider):
                 lot['start_price'], lot['end_price'], lot['sold'], lot['sold_date'] = lot_card
             else:
                 lot['start_price'], lot['sold'], lot['sold_date'] = lot_card
+            if lot['sold'] and not lot['sold_date']:
+                lot['sold_date'] = auction_closed
 
             yield lot
 
