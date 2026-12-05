@@ -438,3 +438,20 @@ def test_lot_page_url_has_no_listing_query():
     # The page with the listing's $page/$goto query never leaves "Loading..." in a browser.
     from wine_spider.services.steinfels_client import SteinfelsClient
     assert SteinfelsClient().get_lot_page_url("81649", "625") == "https://auktionen.steinfelsweine.ch/en-us/auctions/lots/81649"
+
+
+def test_region_and_country_come_from_top_level_category():
+    # Lot 66975 (catalogue 443) has articleCategoryId 3707, shown on the page as "Burgund".
+    from wine_spider.services.steinfels_client import category_regions
+    tree = {"children": [
+        {"id": 3707, "displayName": "Burgund", "children": [{"id": 9001, "displayName": "LEROY", "children": None}]},
+        {"id": 4711, "displayName": "Italien Toskana", "children": None},
+        {"id": 4254, "displayName": "Diverses", "children": None},
+        {"id": 5000, "displayName": "Amerika", "children": None},
+    ]}
+    regions = category_regions(tree)
+    assert regions[3707] == ("Burgundy", "France")
+    assert regions[9001] == ("Burgundy", "France")
+    assert regions[4711] == ("Tuscany", "Italy")
+    assert regions[4254] == (None, None)
+    assert regions[5000] == (None, None)

@@ -209,6 +209,13 @@ class ZachysSpider(BaseAuctionSpider):
             return str(value).split(" ")[0]
 
     @staticmethod
+    def closed_without_hammer(lot):
+        # An ended lot with no "Final Hammer" is unsold: its status reads "Unsold" or "CLOSED!",
+        # and the lot page says "Lot closed - unsold".
+        status = lot.select_one("li.item-status span.ended")
+        return False if status else None
+
+    @staticmethod
     def parse_expected_lot_count(auction_data):
         try:
             return int(auction_data.get("total_lots") or 0)
@@ -284,6 +291,8 @@ class ZachysSpider(BaseAuctionSpider):
                         if end_price:
                             lot_item['end_price'] = float(remove_commas(end_price))
                             lot_item['sold'] = True
+                if 'sold' not in lot_item:
+                    lot_item['sold'] = self.closed_without_hammer(lot)
 
                 lots[lot_id]['lot_item'] = lot_item
 

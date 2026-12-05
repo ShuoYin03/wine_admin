@@ -375,3 +375,12 @@ class TestChristiesFilterFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_sold_date_falls_back_to_start_date_when_end_date_is_null():
+    # Sale 21278 lot 515: API end_date null, start_date 2007-05-03; page says "Closed: 3 May 2007".
+    from datetime import date
+    from wine_spider.spiders.christies import lot_closing_date
+    assert lot_closing_date({"start_date": "2007-05-03T00:00Z", "end_date": None}) == date(2007, 5, 3)
+    assert lot_closing_date({"start_date": "2020-01-01T00:00Z", "end_date": "2020-01-02T10:00:00Z"}) == date(2020, 1, 2)
+    assert lot_closing_date({}) is None

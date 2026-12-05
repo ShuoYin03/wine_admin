@@ -56,6 +56,13 @@ def wine_category_filter(filter_groups):
     return None, False
 
 
+def lot_closing_date(lot):
+    # Older sales (e.g. 21278, May 2007) have end_date null in the API; the lot page's
+    # "Closed: 3 May 2007" is the lot's start_date there.
+    value = lot.get("end_date") or lot.get("start_date")
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).date() if value else None
+
+
 def lot_page_url(api_url, lot_url):
     """The lot's own page; the API gives it relative on onlineonly, with a ?ldp_breadcrumb query."""
     if not lot_url:
@@ -244,7 +251,7 @@ class ChristiesSpider(scrapy.Spider):
             lot_item["low_estimate"] = int(float(lot.get("estimate_low"))) if lot.get("estimate_low", None) else None
             lot_item["high_estimate"] = int(float(lot.get("estimate_high"))) if lot.get("estimate_high", None) else None
             lot_item["sold"] = True if lot.get("price_realised") else False
-            lot_item["sold_date"] = datetime.fromisoformat(lot.get("end_date")).date() if lot.get("end_date") and lot_item['sold'] else None
+            lot_item["sold_date"] = lot_closing_date(lot) if lot_item['sold'] else None
             lot_item["success"] = True
             lot_item["url"] = lot_page_url(response.url, lot.get("url"))
 

@@ -19,6 +19,7 @@ def currency_to_symbol(currency):
 def symbol_to_currency(symbol):
     symbol_currencies = {
         "$": "USD",
+        "HK$": "HKD",
         "€": "EUR",
         "£": "GBP",
         "¥": "JPY",

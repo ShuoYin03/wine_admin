@@ -318,3 +318,25 @@ def test_zachys_lot_url_comes_from_catalog_link_not_spreadsheet_text(monkeypatch
 def test_zachys_spreadsheet_text_is_not_stored_as_url():
     assert ZachysSpider.lot_page_url("Lot 1001") is None
     assert ZachysSpider.lot_page_url(None) is None
+
+
+def _status_block(status_html):
+    from bs4 import BeautifulSoup
+    html = f'<div class="list-cols info-col"><ul class="price-info"><li id="item-status" class="item-status"><span class="title">Status</span><span class="value">{status_html}</span></li></ul></div>'
+    return BeautifulSoup(html, "html.parser").div
+
+
+def test_ended_lot_without_hammer_is_unsold():
+    # Catalog 105 lot 63829 lists "CLOSED!" and its page says "Lot closed - unsold".
+    assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended">CLOSED!</span>')) is False
+    assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended unsold">Unsold</span>')) is False
+
+
+def test_lot_without_status_stays_unknown():
+    assert ZachysSpider.closed_without_hammer(_status_block('')) is None
+
+
+def test_hong_kong_dollar_symbol():
+    from wine_spider.helpers.price_helper import symbol_to_currency
+    assert symbol_to_currency("HK$") == "HKD"
+    assert symbol_to_currency("$") == "USD"
