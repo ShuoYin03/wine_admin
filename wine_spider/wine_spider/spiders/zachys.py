@@ -44,14 +44,12 @@ class ZachysSpider(BaseAuctionSpider):
     custom_settings = {
         "ROBOTSTXT_OBEY": False,
         "LOG_FILE": build_spider_log_file("zachys.log"),
-        "CONCURRENT_REQUESTS": 1,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-        "DOWNLOAD_DELAY": 5,
+        "CONCURRENT_REQUESTS": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "CONCURRENT_REQUESTS_PER_DOMAIN": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "PLAYWRIGHT_MAX_PAGES_PER_CONTEXT": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "DOWNLOAD_DELAY": float(os.getenv("ZACHYS_DOWNLOAD_DELAY", "0")),
         "DOWNLOAD_TIMEOUT": 90,
-        "AUTOTHROTTLE_ENABLED": True,
-        "AUTOTHROTTLE_START_DELAY": 5,
-        "AUTOTHROTTLE_MAX_DELAY": 60,
-        "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
+        "AUTOTHROTTLE_ENABLED": False,
         # "JOBDIR": "wine_spider/crawl_state/zachys",
         "DOWNLOADER_MIDDLEWARES": {
             "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 543,
@@ -63,7 +61,9 @@ class ZachysSpider(BaseAuctionSpider):
         "AWS_WAF_RETRY_BASE_DELAY": 30,
         "AWS_WAF_RETRY_MAX_DELAY": 180,
         "AWS_WAF_CLOSE_SPIDER_ON_BLOCK": True,
-        "AWS_WAF_BLOCK_STATUSES": [202, 403, 429],
+        # Playwright reports the first navigation's 202 even after the challenge
+        # passes and the real page loads, so 202 is judged by page content only.
+        "AWS_WAF_BLOCK_STATUSES": [403, 429],
         "AWS_WAF_COOKIES_FILE": "wine_spider.login_state.zachys_cookies.json",
         "AWS_WAF_TOKENS_FILE": "wine_spider.login_state.zachys_tokens.json",
         "AWS_WAF_ENABLED_SPIDERS": ["zachys_spider"],
@@ -72,17 +72,10 @@ class ZachysSpider(BaseAuctionSpider):
             "zachys": {
                 "viewport": {"width": 1920, "height": 1080},
                 "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+                # Forcing Sec-Fetch-*/Accept/Connection headers on every request,
+                # including the WAF challenge's own calls, keeps the challenge from passing.
                 "extra_http_headers": {
-                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
                     "Accept-Language": "en-US,en;q=0.9",
-                    "Accept-Encoding": "gzip, deflate, br",
-                    "Connection": "keep-alive",
-                    "Upgrade-Insecure-Requests": "1",
-                    "Sec-Fetch-Dest": "document",
-                    "Sec-Fetch-Mode": "navigate",
-                    "Sec-Fetch-Site": "none",
-                    "Sec-Fetch-User": "?1",
-                    "Cache-Control": "max-age=0"
                 },
                 "device_scale_factor": 1,
                 "is_mobile": False,
@@ -97,7 +90,13 @@ class ZachysSpider(BaseAuctionSpider):
         self.zachys_client = ZachysClient()
         self.lot_information_finder = LotInformationFinder()
         self.auction_client = AuctionsClient()
-        self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", str(DEFAULT_ZACHYS_REPORT_MAX_PAGES)))
+        self.skip_auction_ids = {
+            auction_id.strip()
+            for auction_id in os.getenv("ZACHYS_SKIP_AUCTION_IDS", "").split(",")
+            if auction_id.strip()
+        }
+        # The past-auction list has 5 pages; the crawl stops at the first empty one.
+        self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", "20"))
 
         if os.name == 'nt':
             asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -134,6 +133,8 @@ class ZachysSpider(BaseAuctionSpider):
                     continue
 
                 auction_item = self.build_auction_item(auction_data)
+                if auction_item["external_id"] in self.skip_auction_ids:
+                    continue
                 if self.should_skip_existing_auction(auction_item["external_id"], self.auction_client):
                     continue
                 expected_lot_count = self.parse_expected_lot_count(auction_data)

@@ -155,3 +155,26 @@ def test_waf_challenge_closes_spider_after_retry_budget():
         reason="aws_waf_blocked",
     )
     middleware.crawler.stats.inc_value.assert_any_call("aws_waf/max_retries", count=1)
+
+
+def test_loaded_page_with_waf_sdk_script_is_not_a_challenge():
+    middleware = make_middleware(AWS_WAF_BLOCK_STATUSES=[403, 429])
+    body = (
+        '<script src="https://5422ed7ad19d.edge.sdk.awswaf.com/5422ed7ad19d/5adb71711240/challenge.js" async></script>'
+        '<a href="/auctions/catalog/id/161/Fine-Rare-Wines">Fine &amp; Rare Wines</a>'
+    )
+    response = make_response(status=202, body=body)
+
+    result = asyncio.run(middleware.process_response(response.request, response, make_spider()))
+
+    assert result is response
+    middleware.crawler.engine.close_spider.assert_not_called()
+
+
+def test_202_challenge_page_is_still_detected_by_marker():
+    middleware = make_middleware(AWS_WAF_BLOCK_STATUSES=[403, 429])
+    response = make_response(status=202, body='<div id="challenge-container"></div>')
+
+    result = asyncio.run(middleware.process_response(response.request, response, make_spider()))
+
+    assert result is not response
