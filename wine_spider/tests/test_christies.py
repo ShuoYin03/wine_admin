@@ -225,6 +225,27 @@ class TestChristiesLotIds(unittest.TestCase):
 from wine_spider.spiders import christies as christies_module
 
 
+class TestChristiesWineCategory(unittest.TestCase):
+    def group(self, *labels):
+        return [{"title_txt": "Item Category", "filters": [
+            {"label_txt": l, "id": "CoaCategories{%s}" % l} for l in labels]}]
+
+    def test_wine_only_sale_needs_no_filter(self):
+        self.assertEqual(christies_module.wine_category_filter(self.group("Wine, Spirits & Cigars")), (None, False))
+
+    def test_sale_without_wine_category_is_skipped(self):
+        self.assertEqual(christies_module.wine_category_filter(self.group("Watches", "Clocks")), (None, True))
+
+    def test_mixed_sale_lists_only_wine_lots(self):
+        self.assertEqual(
+            christies_module.wine_category_filter(self.group("Drawings & Watercolors", "Wine, Spirits & Cigars")),
+            ("CoaCategories{Wine, Spirits & Cigars}", False),
+        )
+
+    def test_sale_without_item_category_is_kept(self):
+        self.assertEqual(christies_module.wine_category_filter([{"title_txt": "Date", "filters": []}]), (None, False))
+
+
 class TestChristiesFilterFlow(unittest.TestCase):
     def make_spider(self):
         spider = ChristiesSpider.__new__(ChristiesSpider)

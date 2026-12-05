@@ -38,6 +38,24 @@ FILTER_RETRY_BASE_DELAY = float(os.getenv("CHRISTIES_FILTER_RETRY_BASE_DELAY", "
 def filter_retry_delay(retry_count):
     return 0 if retry_count <= 0 else min(FILTER_RETRY_BASE_DELAY * 2 ** (retry_count - 1), 600)
 
+WINE_CATEGORY = "Wine, Spirits & Cigars"
+
+
+def wine_category_filter(filter_groups):
+    """(filter id to list only wine lots or None, whether the sale has an Item Category group).
+
+    The filter id is returned only when the sale also has non-wine categories."""
+    for group in filter_groups or []:
+        if group.get("title_txt") != "Item Category":
+            continue
+        items = group.get("filters") or []
+        labels = {item.get("label_txt"): item.get("id") for item in items}
+        if WINE_CATEGORY not in labels:
+            return None, bool(items)
+        return (labels[WINE_CATEGORY] if len(labels) > 1 else None), False
+    return None, False
+
+
 def lot_page_url(api_url, lot_url):
     """The lot's own page; the API gives it relative on onlineonly, with a ?ldp_breadcrumb query."""
     if not lot_url:
@@ -154,6 +172,17 @@ class ChristiesSpider(scrapy.Spider):
                     json.dump(json_filters, f, indent=4)
                 return
         
+        wine_filter, has_categories = wine_category_filter(filters)
+        if has_categories and not wine_filter:
+            self.logger.info(f"Skipping Christie's auction {auction_id}: no lot in the Wine, Spirits & Cigars category")
+            return
+        if wine_filter:
+            # Sale mixes wine with other categories: list only its wine lots.
+            basic_url = (
+                self.client.saved_lots_query("refinecoa", sale_id, sale_number, filterids=wine_filter)
+                if saved else self.client.lots_query("refinecoa", sale_id, filterids=wine_filter)
+            )
+
         all_filters = []
         for filter in filters:
             title = filter.get("title_txt", None)
