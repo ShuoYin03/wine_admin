@@ -33,6 +33,7 @@ from wine_spider.spiders.reports.generate_zachys_report import (
 
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
+EMPTY_PAGE_MAX_RETRIES = 3
 
 class ZachysSpider(BaseAuctionSpider):
     name = "zachys_spider"
@@ -97,6 +98,11 @@ class ZachysSpider(BaseAuctionSpider):
             for auction_id in os.getenv("ZACHYS_SKIP_AUCTION_IDS", "").split(",")
             if auction_id.strip()
         }
+        self.only_auction_ids = {
+            auction_id.strip()
+            for auction_id in os.getenv("ZACHYS_AUCTION_IDS", "").split(",")
+            if auction_id.strip()
+        }
         # The past-auction list has 5 pages; the crawl stops at the first empty one.
         self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", "20"))
 
@@ -136,6 +142,8 @@ class ZachysSpider(BaseAuctionSpider):
 
                 auction_item = self.build_auction_item(auction_data)
                 if auction_item["external_id"] in self.skip_auction_ids:
+                    continue
+                if self.only_auction_ids and auction_item["external_id"] not in self.only_auction_ids:
                     continue
                 if self.should_skip_existing_auction(auction_item["external_id"], self.auction_client):
                     continue
@@ -224,6 +232,28 @@ class ZachysSpider(BaseAuctionSpider):
         except (TypeError, ValueError):
             return None
     
+    def retry_empty_catalog_page(self, response):
+        """A catalog page with neither lots nor an Excel link did not load (the site
+        sometimes answers 202 with an empty page); retry it instead of dropping the auction."""
+        retries = response.meta.get("empty_page_retries", 0)
+        if retries >= EMPTY_PAGE_MAX_RETRIES:
+            self.logger.error(
+                "Zachys catalog page %s still has no lots or Excel link after %s retries",
+                response.url,
+                retries,
+            )
+            return None
+        self.logger.warning(
+            "Zachys catalog page %s has no lots or Excel link (status %s); retry %s/%s",
+            response.url,
+            response.status,
+            retries + 1,
+            EMPTY_PAGE_MAX_RETRIES,
+        )
+        meta = {k: v for k, v in response.meta.items() if k != "playwright_page"}
+        meta["empty_page_retries"] = retries + 1
+        return response.request.replace(meta=meta, dont_filter=True)
+
     async def get_excel_and_info(self, response):
         page = response.meta.get("playwright_page")
         auction_id = response.meta.get("auction_id")
@@ -260,7 +290,9 @@ class ZachysSpider(BaseAuctionSpider):
                     )
                     return
                 else:
-                    self.logger.debug("Excel link not found on the page")
+                    retry = self.retry_empty_catalog_page(response)
+                    if retry is not None:
+                        yield retry
                     return
                 
             for lot in soup.find_all("div", class_="list-cols info-col"):

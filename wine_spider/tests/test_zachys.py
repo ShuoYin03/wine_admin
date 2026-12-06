@@ -352,3 +352,29 @@ def test_waf_middleware_sees_responses_before_retry_middleware():
     ]
     # process_response runs from the highest number down.
     assert waf > retry
+
+
+def _empty_catalog_response(meta=None):
+    import scrapy
+
+    request = scrapy.Request(
+        "https://bid.zachys.com/auctions/catalog/id/85/x?items=100&page=1",
+        meta={"auction_id": "zachys_85", "playwright_page": object(), **(meta or {})},
+    )
+    return HtmlResponse(url=request.url, status=202, body=b"<html></html>", request=request)
+
+
+def test_empty_catalog_page_is_retried_without_the_old_page():
+    retry = ZachysSpider().retry_empty_catalog_page(_empty_catalog_response())
+
+    assert retry.meta["empty_page_retries"] == 1
+    assert "playwright_page" not in retry.meta
+    assert retry.meta["auction_id"] == "zachys_85"
+    assert retry.dont_filter is True
+
+
+def test_empty_catalog_page_gives_up_after_max_retries():
+    from wine_spider.spiders.zachys import EMPTY_PAGE_MAX_RETRIES
+
+    response = _empty_catalog_response({"empty_page_retries": EMPTY_PAGE_MAX_RETRIES})
+    assert ZachysSpider().retry_empty_catalog_page(response) is None
