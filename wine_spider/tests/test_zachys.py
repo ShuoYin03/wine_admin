@@ -340,3 +340,15 @@ def test_hong_kong_dollar_symbol():
     from wine_spider.helpers.price_helper import symbol_to_currency
     assert symbol_to_currency("HK$") == "HKD"
     assert symbol_to_currency("$") == "USD"
+
+
+def test_waf_middleware_sees_responses_before_retry_middleware():
+    from scrapy.settings.default_settings import DOWNLOADER_MIDDLEWARES_BASE
+    from wine_spider.spiders.zachys import ZachysSpider
+
+    retry = DOWNLOADER_MIDDLEWARES_BASE["scrapy.downloadermiddlewares.retry.RetryMiddleware"]
+    waf = ZachysSpider.custom_settings["DOWNLOADER_MIDDLEWARES"][
+        "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware"
+    ]
+    # process_response runs from the highest number down.
+    assert waf > retry

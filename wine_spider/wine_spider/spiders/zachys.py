@@ -52,7 +52,9 @@ class ZachysSpider(BaseAuctionSpider):
         "AUTOTHROTTLE_ENABLED": False,
         # "JOBDIR": "wine_spider/crawl_state/zachys",
         "DOWNLOADER_MIDDLEWARES": {
-            "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 543,
+            # Above RetryMiddleware (550) so a 403/429 reaches this middleware, which closes
+            # the Playwright page, before Scrapy retries it and leaves the page open.
+            "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 560,
         },
         
         "AWS_WAF_MAX_RETRIES": 2,
