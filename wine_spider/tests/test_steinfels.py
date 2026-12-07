@@ -455,3 +455,23 @@ def test_region_and_country_come_from_top_level_category():
     assert regions[4711] == ("Tuscany", "Italy")
     assert regions[4254] == (None, None)
     assert regions[5000] == (None, None)
+
+
+class SteinfelsRegionKeysTest(unittest.TestCase):
+    def test_spirit_lot_sends_empty_region_keys(self):
+        client = SteinfelsClient()
+        response = make_wine_catalog_lots_response(
+            make_lot(11, "<strong>WHISKY Islay Single Malt</strong><BR>1x 70cl<BR>")
+        )
+        lot_item, _ = client.parse_lot_api_response(response, auction_catalog_id="90", url="test")[0]
+        for key in ("region", "sub_region", "country"):
+            self.assertIn(key, lot_item)
+
+    def test_champagne_title_sets_region(self):
+        client = SteinfelsClient()
+        response = make_wine_catalog_lots_response(
+            make_lot(12, "<strong>CHAMPAGNE JACQUESSON Cuvée 730</strong><BR>6 Flaschen<BR>")
+        )
+        lot_item, _ = client.parse_lot_api_response(response, auction_catalog_id="90", url="test")[0]
+        self.assertEqual(lot_item["region"], "Champagne")
+        self.assertEqual(lot_item["country"], "France")

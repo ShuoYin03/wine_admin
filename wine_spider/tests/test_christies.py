@@ -424,3 +424,14 @@ def test_non_wine_lots_are_recognised():
     assert looks_like_wine_lot({"title_primary_txt": "Le Saint-Emilion de Cheval Blanc 2003", "description_txt": "In original wooden cases"})
     assert has_item_category([{"title_txt": "Item Category"}])
     assert not has_item_category([{"title_txt": "Price"}])
+
+
+def test_quantity_phrasings():
+    from wine_spider.helpers.christies.volume_parser import parse_qty_and_unit_from_secondary_title as parse
+
+    assert parse("4x70 cl bottles per lot") == (2800, 4)
+    assert parse("Six 700ml bottles per lot") == (4200, 6)
+    assert parse("1x9L salmanazar per lot") == (9000, 1)
+    assert parse("Above12 bottles per lot") == (9000, 12)
+    assert parse("ten bottles per lot") == (7500, 10)
+    assert parse("magnum per lot") == (1500, 1)

@@ -45,6 +45,10 @@ def category_region(name):
     return CATEGORY_REGIONS.get(name, (None, None))
 
 
+def title_names_champagne(title):
+    return bool(re.match(r"\s*champagne\b", title or "", re.IGNORECASE))
+
+
 def category_regions(tree):
     """Map every article category id to the region/country of its top-level category."""
     regions = {}
@@ -301,6 +305,12 @@ class SteinfelsClient:
                 auction_catalog_id=auction_catalog_id
             )
 
+            # Always send these keys: the upsert only updates fields present in the
+            # item, so a stale value from an older parser would otherwise survive.
+            lot_item['region'] = None
+            lot_item['sub_region'] = None
+            lot_item['country'] = None
+
             if parse_result['sub_items']:
                 lot_detail_items = []
                 region_list = []
@@ -365,6 +375,11 @@ class SteinfelsClient:
                 lot_item['region'] = site_region
             if site_country:
                 lot_item['country'] = site_country
+            if not site_region and title_names_champagne(parse_result['title']):
+                # "Champagne / Schaumweine" also holds Prosecco, Cava...; only titles
+                # that start with CHAMPAGNE name the region.
+                lot_item['region'] = 'Champagne'
+                lot_item['country'] = 'France'
 
             lots.append((lot_item, lot_detail_items))
 

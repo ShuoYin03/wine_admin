@@ -15,4 +15,8 @@ If the site does not publish a value for a field, leave the field empty. Do not 
 - **Sotheby's**: lots in live auctions have `closingTime: null` on the site, so sold date stays empty (about 45,000 sold lots in 116 auctions; user decision, 2026-12-03).
 - **Wineauctioneer**: older lot pages have no Region/Country fields; country is filled from LWIN where the title matches.
 
+## Houses already verified clean
+
+Bonhams, Tajan, Wineauctioneer, Baghera, Sotheby's and Zachys were checked field by field against their sites (2026-12-07): every remaining empty field is a site gap. Do not re-audit them or list them as having problems unless the user asks or a new crawl changes their data.
+
 Lot names are the site's own titles. Estimate text inside a Tajan title (e.g. "€305-340") is part of that title, not pollution.
