@@ -417,7 +417,7 @@ class ZachysSpider(BaseAuctionSpider):
                     wine_class = self.clean_excel_value(row.get("Class"))
 
                     lot_item['lot_name'] = lot_title
-                    lot_item['lot_type'] = "Wine & Spirits"
+                    lot_item['lot_type'] = ["Wine & Spirits"]
                     if size.lower() == "mixed":
                         lot_volume_detail = extract_lot_detail_info(lot_details, mode="volume")
                         lot_item['volume'] = combine_volume(lot_volume_detail)

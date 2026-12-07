@@ -536,3 +536,12 @@ class TestSothebysDiscovery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_only_wine_and_spirits_lots_are_kept():
+    from wine_spider.spiders.sothebys import is_wine_or_spirits_lot
+
+    assert is_wine_or_spirits_lot({"departments": ["Wine"]})
+    assert is_wine_or_spirits_lot({"departments": ["Spirits"]})
+    assert not is_wine_or_spirits_lot({"departments": ["Jewelry"]})
+    assert not is_wine_or_spirits_lot({"departments": []})

@@ -384,3 +384,43 @@ def test_sold_date_falls_back_to_start_date_when_end_date_is_null():
     assert lot_closing_date({"start_date": "2007-05-03T00:00Z", "end_date": None}) == date(2007, 5, 3)
     assert lot_closing_date({"start_date": "2020-01-01T00:00Z", "end_date": "2020-01-02T10:00:00Z"}) == date(2020, 1, 2)
     assert lot_closing_date({}) is None
+
+
+def test_dozen_counts_as_twelve_bottles():
+    from wine_spider.helpers.christies.volume_parser import parse_qty_and_unit_from_secondary_title as parse
+
+    assert parse("1 dozen bottles per lot") == (9000, 12)
+    assert parse("2 dozen bottles per lot") == (18000, 24)
+    assert parse("6 magnums per lot") == (9000, 6)
+
+
+def test_online_only_volume_comes_from_description():
+    from wine_spider.spiders.christies import parse_lot_volume
+
+    lot = {
+        "title_secondary_txt": "Pauillac, 1er cru classé",
+        "description_txt": "<b>Château Mouton-Rothschild</b><br> <i>In original wooden case</i><br>\n6 magnums <I>per lot</I><BR>\n",
+    }
+    assert parse_lot_volume(lot) == (9000, 6)
+    assert parse_lot_volume({"title_secondary_txt": "12 bottles per lot"}) == (9000, 12)
+
+
+def test_online_only_volume_ignores_vintages_in_description():
+    from wine_spider.spiders.christies import parse_lot_volume
+
+    lot = {
+        "title_secondary_txt": "Pauillac, 1er cru classé",
+        "description_txt": "<b>Château Mouton-Rothschild</b> <br> <b>1997</b> (4)<br> <b>1995</b> (3)<br> <br> 7 bottles <i>per lot</i><br>",
+    }
+    assert parse_lot_volume(lot) == (5250, 7)
+
+
+def test_non_wine_lots_are_recognised():
+    from wine_spider.spiders.christies import has_item_category, looks_like_wine_lot
+
+    assert not looks_like_wine_lot({"title_primary_txt": "A MAHOGANY SIDE TABLE", "description_txt": "Second quarter 19th century"})
+    assert not looks_like_wine_lot({"title_primary_txt": "PIAGET, WHITE GOLD DIAMONDS RECTANGULAR"})
+    assert looks_like_wine_lot({"title_primary_txt": "The Macallan 25 Year Old", "description_txt": "Speyside single malt"})
+    assert looks_like_wine_lot({"title_primary_txt": "Le Saint-Emilion de Cheval Blanc 2003", "description_txt": "In original wooden cases"})
+    assert has_item_category([{"title_txt": "Item Category"}])
+    assert not has_item_category([{"title_txt": "Price"}])

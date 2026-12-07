@@ -10,6 +10,9 @@ def parse_qty_and_unit_from_secondary_title(title: str):
     if not qty_match:
         raise UnknownWineVolumeFormatException(title)
     qty = int(qty_match.group(1))
+    # "1 dozen bottles per lot" means 12 bottles, not 1.
+    if re.search(rf"\b{qty}\s+dozen\b", title):
+        qty *= 12
 
     candidates = []
 

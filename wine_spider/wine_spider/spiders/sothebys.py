@@ -35,6 +35,11 @@ TARGET_AUCTION_IDS = {
 BASE_URL = os.getenv("BASE_URL")
 environmentHelper = EnvironmentHelper()
 
+def is_wine_or_spirits_lot(item):
+    # Mixed sales (e.g. collections) also list posters, jewelry, watches...
+    return any(d in ("Wine", "Spirits") for d in (item.get("departments") or []))
+
+
 class SothebysSpider(scrapy.Spider):
     name = "sothebys_spider"
     allowed_domains = [
@@ -266,6 +271,9 @@ class SothebysSpider(scrapy.Spider):
         for item in data:
             source_lot_id = item['objectID']
             lot_external_id = build_lot_external_id(item['auctionId'], source_lot_id)
+            if not is_wine_or_spirits_lot(item):
+                self.logger.info(f"Skipping Sotheby's lot {lot_external_id}: departments {item.get('departments')} are not Wine or Spirits")
+                continue
             lot = LotItem()
             if not FULL_FETCH and self.check_exists(lot_external_id, "lot"):
                 self.logger.info(f"Lot {lot_external_id} exists, Skipping...")

@@ -63,6 +63,39 @@ def lot_closing_date(lot):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).date() if value else None
 
 
+WINE_WORDS = re.compile(
+    r"\b(bottles?|magnums?|bts?|cl|ml|litres?|liters?|jeroboams?|imperials?|wines?|whiske?y|cognac|armagnac|"
+    r"champagne|port|madeira|sherry|rum|gin|vodka|tequila|mezcal|sake|calvados|ch[aâ]teau|domaine|"
+    r"cuv[ée]e|malt|distillery|bourbon|liqueur|cigars?|emilion|pauillac|margaux|bordeaux|burgundy|bourgogne|"
+    r"rioja|barolo|per lot|tokaji|macallan|scotch|years? old|grand cru|premier cru|1er cru)\b",
+    re.IGNORECASE,
+)
+
+
+def has_item_category(filter_groups):
+    return any(group.get("title_txt") == "Item Category" for group in filter_groups or [])
+
+
+def looks_like_wine_lot(lot):
+    text = " ".join(
+        lot.get(key) or "" for key in ("title_primary_txt", "title_secondary_txt", "description_txt")
+    )
+    return bool(WINE_WORDS.search(re.sub(r"<[^>]+>", " ", text)))
+
+
+def parse_lot_volume(lot):
+    # Online-only sales put the appellation in title_secondary_txt and the
+    # "6 magnums per lot" line only in description_txt.
+    try:
+        return parse_qty_and_unit_from_secondary_title(lot.get("title_secondary_txt") or "")
+    except Exception:
+        description = re.sub(r"<[^>]+>", " ", lot.get("description_txt") or "")
+        matches = re.findall(r"\b\d+\b[^\d\n]*?\bper\s+lot\b", description, re.IGNORECASE)
+        if not matches:
+            raise
+        return parse_qty_and_unit_from_secondary_title(re.sub(r"\s+", " ", matches[-1]))
+
+
 def lot_page_url(api_url, lot_url):
     """The lot's own page; the API gives it relative on onlineonly, with a ?ldp_breadcrumb query."""
     if not lot_url:
@@ -212,6 +245,7 @@ class ChristiesSpider(scrapy.Spider):
                 "sale_number": sale_number,
                 "all_filters": all_filters,
                 "saved": saved,
+                "check_lot_is_wine": not has_item_category(filters),
             }
         )
 
@@ -256,11 +290,15 @@ class ChristiesSpider(scrapy.Spider):
             lot_item["url"] = lot_page_url(response.url, lot.get("url"))
 
             try:
-                volume, unit = parse_qty_and_unit_from_secondary_title(lot.get("title_secondary_txt", None))
+                volume, unit = parse_lot_volume(lot)
             except Exception as e:
                 volume = None
                 unit = None
                 success = False
+            if response.meta.get("check_lot_is_wine") and not looks_like_wine_lot(lot):
+                # Sale has no Item Category filter (e.g. The Sunday Sale): furniture, paintings, watches...
+                self.logger.info(f"Skipping Christie's lot {lot_item['external_id']}: not a wine or spirits lot")
+                continue
             lot_item["volume"] = volume
             lot_item["unit"] = unit
             lot_item['success'] = True
