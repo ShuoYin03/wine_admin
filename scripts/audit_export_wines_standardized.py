@@ -176,7 +176,6 @@ def build_suspect_tokens(wine_name: str, patterns: Iterable[str]) -> list[str]:
 
 
 def main() -> None:
-    # TODO: Replace with your real connection parameters
     conn_params = {
         "host": "localhost",
         "port": 5432,

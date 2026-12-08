@@ -38,20 +38,11 @@ CSV_FIELD_ORDER: list[str] = [
 
 @dataclass
 class CsvStats:
-    # Named total_upserted for PipelineResult compatibility; value = rows written to CSV
     total_upserted: int = 0
     total_failed: int = 0
 
 
 class CsvMatchResultConsumer:
-    """
-    Drains result_queue, assembles a CSV row per result using both match data and
-    passthrough context fields (wine_name, region, etc.) populated by process_item,
-    then writes all rows to output_csv when all workers are done.
-
-    Terminates after receiving one sentinel (None) per worker thread.
-    Runs in a single dedicated thread.
-    """
 
     def __init__(
         self,

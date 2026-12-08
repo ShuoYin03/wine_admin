@@ -26,7 +26,6 @@ def _resolve_db_url() -> str:
     return db_url
 
 def get_shared_engine():
-    """Return a process-wide singleton Engine with pool and timeout settings."""
     global _engine
     if _engine is None:
         with _lock:
@@ -51,7 +50,6 @@ def get_shared_engine():
     return _engine
 
 def get_shared_session_factory():
-    """Return a process-wide singleton scoped_session bound to shared engine."""
     global _session_factory
     if _session_factory is None:
         with _lock:
@@ -61,7 +59,6 @@ def get_shared_session_factory():
     return _session_factory
 
 def dispose_shared_engine():
-    """Tear down shared engine and session factory (for shutdown/tests)."""
     global _engine, _session_factory
     with _lock:
         if _session_factory is not None:

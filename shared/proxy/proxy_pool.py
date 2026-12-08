@@ -1,15 +1,3 @@
-"""Shared proxy pool for all crawlers and tools.
-
-Sources, in priority order:
-  1. ``PROXY_LIST_URL``   - a download URL (e.g. Webshare list download), fetched once.
-  2. local cache file     - ``PROXY_CACHE_PATH`` (written after every successful download).
-  3. ``PROXY_URLS``       - inline list in the environment (comma/whitespace separated).
-
-Accepted entry formats: ``host:port``, ``host:port:user:pass`` (Webshare default),
-``scheme://[user:pass@]host:port``.
-
-Credentials are never logged: use ``Proxy.label`` for logs.
-"""
 from __future__ import annotations
 
 import logging
@@ -40,12 +28,10 @@ class Proxy:
 
     @property
     def label(self) -> str:
-        """Safe identifier for logs/stats (no credentials)."""
         return f"{self.host}:{self.port}"
 
     @property
     def url(self) -> str:
-        """``scheme://user:pass@host:port`` for Scrapy ``meta['proxy']``, requests, curl_cffi."""
         auth = ""
         if self.username:
             auth = quote(self.username, safe="")
@@ -120,7 +106,6 @@ def download_proxy_list(url: str, timeout: float = 20.0) -> list[Proxy]:
     response.raise_for_status()
     text = response.text.strip()
     if text.startswith("{") or text.startswith("["):
-        # Webshare returns JSON on errors, e.g. {"download_token":[{"message":"Invalid download token"}]}
         raise ValueError(f"Proxy list download returned an error payload: {text[:200]}")
     return parse_proxy_list(text)
 
@@ -143,8 +128,7 @@ def load_proxies(
                 logger.info("Loaded %d proxies from PROXY_LIST_URL", len(proxies))
                 return proxies
             logger.warning("PROXY_LIST_URL returned no proxies")
-        except Exception as exc:  # network errors, bad token, ...
-            # Never log the URL itself: it embeds the provider's download token.
+        except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             detail = f"HTTP {status}" if status else type(exc).__name__
             logger.warning("Failed to download proxy list from PROXY_LIST_URL (%s)", detail)
@@ -169,7 +153,6 @@ class _Stats:
 
 @dataclass
 class ProxyPool:
-    """Thread-safe pool with per-site sticky selection and per-site cooldown."""
 
     proxies: list[Proxy]
     cooldown_seconds: float = DEFAULT_COOLDOWN_SECONDS
@@ -194,7 +177,6 @@ class ProxyPool:
         return [p for p in self.proxies if self._cooldowns.get((site, p), 0) <= now]
 
     def get(self, site: str = "default") -> Proxy | None:
-        """Return a usable proxy for ``site`` (None if pool empty or all cooling down)."""
         with self._lock:
             available = self._available(site)
             if not available:
@@ -207,7 +189,6 @@ class ProxyPool:
             return proxy
 
     def rotate(self, site: str = "default") -> Proxy | None:
-        """Drop the sticky choice for ``site`` and pick another proxy."""
         with self._lock:
             self._current.pop(site, None)
         return self.get(site)
@@ -244,7 +225,6 @@ _shared_lock = threading.Lock()
 
 
 def get_shared_pool() -> ProxyPool:
-    """Process-wide pool, loaded lazily from the environment."""
     global _shared_pool
     with _shared_lock:
         if _shared_pool is None:

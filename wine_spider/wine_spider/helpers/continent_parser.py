@@ -96,7 +96,6 @@ _REGION_COUNTRIES = {
 
 
 def _region_key(text):
-    """Accent-, case- and punctuation-insensitive key, e.g. "Vallée Du Rhône" -> "vallee du rhone"."""
     ascii_text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode()
     return " ".join(re.sub(r"[^a-z]+", " ", ascii_text.lower()).split())
 
@@ -115,7 +114,6 @@ _COUNTRY_NAMES = {_region_key(country): country for country in _REGION_COUNTRIES
 
 
 def country_name(text):
-    """The country this text names ("France", "USA"), or None when it is not a country."""
     return _COUNTRY_NAMES.get(_region_key(text))
 
 def producer_to_country(producer):

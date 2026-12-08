@@ -16,14 +16,12 @@ COOKIE_PATH = os.path.join(
 
 
 def cffi_get(url: str) -> HtmlResponse:
-    """Fetch a URL using curl_cffi (browser impersonation)."""
     r = cffi_requests.get(url, impersonate="chrome124", timeout=20)
     r.raise_for_status()
     return HtmlResponse(url=url, body=r.content)
 
 
 class TestWineAuctioneerPastAuctionsPage(unittest.TestCase):
-    """Verify the WineAuctioneer past auctions listing page is still parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -51,7 +49,6 @@ class TestWineAuctioneerPastAuctionsPage(unittest.TestCase):
 
 
 class TestWineAuctioneerAuctionPage(unittest.TestCase):
-    """Verify a WineAuctioneer auction detail page is still parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -63,9 +60,6 @@ class TestWineAuctioneerAuctionPage(unittest.TestCase):
         if not links:
             raise unittest.SkipTest("No auction links found — cannot test auction page")
 
-        # Use the first accessible auction link.
-        # We skip index 0 if it appears to be a live/upcoming auction;
-        # any past page works for structural tests.
         auction_path = None
         for path in links[:5]:
             if not path.startswith("http"):
@@ -110,8 +104,6 @@ class TestWineAuctioneerAuctionPage(unittest.TestCase):
         self.assertIsNotNone(end_date, "End date selector returned None")
 
     def test_auction_status_extractable(self):
-        # Closed auctions use class 'auction-status-closed'; active ones use other classes.
-        # Either way, the div.auction-status element should exist.
         status = self.response.css("div.auction-status::text").get()
         self.assertIsNotNone(
             status,
@@ -128,12 +120,6 @@ class TestWineAuctioneerAuctionPage(unittest.TestCase):
 
 
 class TestWineAuctioneerLotPage(unittest.TestCase):
-    """Verify a WineAuctioneer lot detail page is still parseable.
-
-    NOTE: Individual lot pages require authentication. This test class is skipped
-    automatically when the lot page returns a non-200 status (e.g. 406).
-    To run these tests, ensure valid cookies exist at COOKIE_PATH.
-    """
 
     @classmethod
     def setUpClass(cls):
@@ -144,7 +130,6 @@ class TestWineAuctioneerLotPage(unittest.TestCase):
         if not auction_links:
             raise unittest.SkipTest("No auction links found")
 
-        # Find an accessible auction page that has lot links
         lot_links = []
         for path in auction_links[:5]:
             if not path.startswith("http"):

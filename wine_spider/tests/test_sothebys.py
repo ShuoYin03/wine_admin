@@ -33,7 +33,6 @@ RESULTS_URL = (
 
 
 class TestSothebysResultsPage(unittest.TestCase):
-    """Verify the Sotheby's results listing page still embeds sale-price UUIDs."""
 
     @classmethod
     def setUpClass(cls):
@@ -90,13 +89,11 @@ class TestSothebysResultsPage(unittest.TestCase):
 
 
 class TestSothebysAuctionGraphQL(unittest.TestCase):
-    """Verify the Sotheby's GraphQL auction API is accessible and returns expected structure."""
 
     @classmethod
     def setUpClass(cls):
         cls.client = SothebysClient()
 
-        # Dynamically get a viking_id from the live listing
         r = requests.get(RESULTS_URL, headers=HEADERS, timeout=20)
         if r.status_code != 200:
             raise unittest.SkipTest(f"Results page returned {r.status_code}")
@@ -117,7 +114,6 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
             raise unittest.SkipTest(f"Asset API returned {asset_r.status_code}")
 
         asset_data = asset_r.json()
-        # Find a wine-related auction
         viking_id = None
         for _, asset in asset_data.items():
             url = asset.get("url", "")
@@ -125,7 +121,6 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
                 viking_id = asset.get("vikingId")
                 break
         if viking_id is None:
-            # Just use the first available
             first_asset = next(iter(asset_data.values()), {})
             viking_id = first_asset.get("vikingId")
 
@@ -206,16 +201,10 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
 
 
 class TestSothebysAlgoliaAPIStructure(unittest.TestCase):
-    """Verify the SothebysClient.algolia_api() generates a valid request structure.
-
-    NOTE: The Algolia API requires a per-session API key extracted from the
-    Playwright-rendered auction page. This test class only validates the URL and
-    payload structure — it does NOT make a live Algolia request.
-    """
 
     def setUp(self):
         self.client = SothebysClient()
-        self.viking_id = "f882c55f-c300-407d-852e-42ba3963cb98"  # known past auction
+        self.viking_id = "f882c55f-c300-407d-852e-42ba3963cb98"
         self.dummy_key = "dummy_algolia_key"
 
     def test_algolia_api_returns_url_headers_payload(self):

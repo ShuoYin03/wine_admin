@@ -1,17 +1,3 @@
-"""Scrapy downloader middleware backed by the shared proxy pool.
-
-Enable per spider in ``custom_settings``::
-
-    "PROXY_POOL_ENABLED": True,
-    "PROXY_POOL_COOLDOWN": 600,          # optional, seconds a blocked proxy rests for this site
-    "PROXY_POOL_MAX_RETRIES": 3,         # optional, re-sends per request on block statuses
-    "PROXY_POOL_BLOCK_STATUSES": [403, 406, 429],
-    "PROXY_POOL_MAX_CONSECUTIVE_BLOCKS": 50,  # optional, close spider after this many in a row
-
-Works for plain Scrapy requests (``meta['proxy']``) and scrapy-playwright requests
-(one browser context per proxy, derived from the request's ``playwright_context``).
-Requests with ``meta['proxy_pool_skip']`` or an explicit ``meta['proxy']`` are left alone.
-"""
 from __future__ import annotations
 
 import logging
@@ -74,7 +60,6 @@ class ProxyPoolMiddleware:
     def site_for(spider) -> str:
         return getattr(spider, "name", "default")
 
-    # ------------------------------------------------------------------ request
     def process_request(self, request, spider):
         if request.meta.get("proxy_pool_skip") or (
             request.meta.get("proxy") and META_KEY not in request.meta
@@ -102,7 +87,6 @@ class ProxyPoolMiddleware:
         self._stat("proxy_pool/assigned")
         return None
 
-    # ----------------------------------------------------------------- response
     def process_response(self, request, response, spider):
         proxy = request.meta.get(META_KEY)
         if proxy is None:
@@ -147,7 +131,6 @@ class ProxyPoolMiddleware:
             self._stat("proxy_pool/exception")
         return None
 
-    # ------------------------------------------------------------------ helpers
     def _maybe_close(self, spider):
         if self._closing or self.consecutive_blocks < self.max_consecutive_blocks:
             return

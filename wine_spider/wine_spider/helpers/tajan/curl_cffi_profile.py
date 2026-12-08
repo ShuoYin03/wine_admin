@@ -35,7 +35,6 @@ class TajanCurlCffiProfile:
 
 
 def parse_tajan_proxy_entry(entry: str) -> dict:
-    """Playwright proxy dict for one entry (parsing lives in shared.proxy)."""
     return parse_proxy_entry(entry).playwright
 
 
@@ -47,7 +46,6 @@ def build_tajan_proxy_contexts(raw_proxies: str | None = None) -> dict:
 
 
 def split_proxy_entries(raw_proxies: str | None = None) -> list[str]:
-    """Explicit list > TAJAN_PROXY_URLS > shared proxy pool (PROXY_LIST_URL / cache / PROXY_URLS)."""
     if raw_proxies is None:
         raw_proxies = os.getenv("TAJAN_PROXY_URLS", "")
         if not raw_proxies.strip() and env_flag("TAJAN_USE_SHARED_PROXY_POOL", True):

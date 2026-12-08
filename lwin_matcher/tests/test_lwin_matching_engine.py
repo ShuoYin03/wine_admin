@@ -1,9 +1,3 @@
-"""Tests for LwinMatcherEngine.
-
-Strategy: build the engine with a tiny in-memory DataFrame (no DB, no real LWIN file).
-The BM25 index is built from those rows — no mocking of bm25s needed.
-We then mock os.path.exists to False so the engine always rebuilds (no stale cache).
-"""
 from __future__ import annotations
 
 import math
@@ -19,9 +13,6 @@ from app.models.match_result import MatchResult
 from app.service.lwin_matching_engine import LwinMatcherEngine
 
 
-# ── Fixture helpers ─────────────────────────────────────────────────────────
-
-# All columns that LwinDatabaseModel.__table__.columns contains
 COLUMNS = [
     "id", "lwin", "status", "display_name", "producer_title", "producer_name",
     "wine", "country", "region", "sub_region", "site", "parcel", "colour",
@@ -62,7 +53,6 @@ def make_row(**kwargs) -> dict:
 def make_engine(rows: list[dict]) -> LwinMatcherEngine:
     df = pd.DataFrame(rows, columns=COLUMNS)
     with tempfile.TemporaryDirectory() as tmpdir:
-        # Force rebuild each time by using a fresh temp dir (no cached files)
         engine = LwinMatcherEngine(df, cache_dir=tmpdir)
     return engine
 
@@ -88,8 +78,6 @@ def engine():
     ]
     return make_engine(rows)
 
-
-# ── _clean_title ────────────────────────────────────────────────────────────
 
 class TestCleanTitle:
     @pytest.fixture(autouse=True)
@@ -132,8 +120,6 @@ class TestCleanTitle:
         assert "petrus" in result
 
 
-# ── _classify ───────────────────────────────────────────────────────────────
-
 class TestClassify:
     @pytest.fixture(autouse=True)
     def setup(self, engine):
@@ -143,37 +129,29 @@ class TestClassify:
         assert self.engine._classify([]) == MatchResult.NOT_MATCH
 
     def test_score_below_07_not_match(self):
-        """score < 0.7 → not_match."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.6)]) == MatchResult.NOT_MATCH
 
     def test_single_high_score_exact_match(self):
-        """Single candidate with score >= 0.93 → exact_match."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.93)]) == MatchResult.EXACT_MATCH
 
     def test_single_medium_score_multi_match(self):
-        """Single candidate with 0.7 <= score < 0.93 → multi_match."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.8)]) == MatchResult.MULTI_MATCH
 
     def test_two_high_scores_top1_exact_match(self):
-        """Two candidates, top1 >= 0.93 → exact_match regardless of gap."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.96), (row, 0.93)]) == MatchResult.EXACT_MATCH
 
     def test_two_scores_top1_exact_match(self):
-        """Top1 >= 0.93, second below → exact_match."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.97), (row, 0.85)]) == MatchResult.EXACT_MATCH
 
     def test_moderate_scores_multi_match(self):
-        """Top1 between 0.7 and 0.93 → multi_match."""
         row = pd.Series(make_row())
         assert self.engine._classify([(row, 0.82), (row, 0.75)]) == MatchResult.MULTI_MATCH
 
-
-# ── _score ───────────────────────────────────────────────────────────────────
 
 class TestScore:
     @pytest.fixture(autouse=True)
@@ -195,13 +173,10 @@ class TestScore:
     def test_zero_bm25_score_gives_low_result(self):
         row = pd.Series(make_row(display_name="Chateau Petrus"))
         score = self.engine._score(row, "chateau petrus", bm25_score=0.0)
-        # bm25_norm = log1p(0) / (log1p(0) + 1.0) = 0 → score is entirely fuzz-based
         assert score >= 0
 
 
-# ── match (integration via small corpus) ────────────────────────────────────
-
-CORPUS_SIZE = 5  # number of rows in our test fixture
+CORPUS_SIZE = 5
 
 
 class TestMatch:
@@ -234,14 +209,12 @@ class TestMatch:
             assert isinstance(s, float)
 
     def test_match_items_are_plain_dicts(self):
-        """match_items must be plain dicts, not OrderedDict or pandas Series."""
         params = self._params("Chateau Petrus")
         _, _, _, items = self.engine.match(params, limit=CORPUS_SIZE)
         for item in items:
             assert type(item) is dict
 
     def test_match_item_id_and_lwin_are_python_int(self):
-        """id and lwin must be Python int, not numpy.int64."""
         params = self._params("Chateau Petrus")
         _, _, _, items = self.engine.match(params, limit=CORPUS_SIZE)
         for item in items:
@@ -249,7 +222,6 @@ class TestMatch:
             assert type(item["lwin"]) is int, f"lwin type: {type(item['lwin']).__name__}"
 
     def test_match_item_date_fields_are_str_or_none(self):
-        """date_added and date_updated must be ISO strings, not pd.Timestamp."""
         params = self._params("Chateau Petrus")
         _, _, _, items = self.engine.match(params, limit=CORPUS_SIZE)
         for item in items:
@@ -260,7 +232,6 @@ class TestMatch:
                 )
 
     def test_match_item_values_have_no_numpy_types(self):
-        """No numpy scalar types must appear in match_items values."""
         params = self._params("Chateau Petrus")
         _, _, _, items = self.engine.match(params, limit=CORPUS_SIZE)
         for item in items:
@@ -270,14 +241,12 @@ class TestMatch:
                 )
 
     def test_lwin_codes_are_python_ints(self):
-        """lwin_codes list must contain Python int, not numpy.int64."""
         params = self._params("Chateau Petrus")
         _, lwin_codes, _, _ = self.engine.match(params, limit=CORPUS_SIZE)
         for code in lwin_codes:
             assert type(code) is int, f"lwin_code type: {type(code).__name__}"
 
     def test_scores_are_python_floats(self):
-        """Scores must be Python float, not numpy.float64."""
         params = self._params("Chateau Petrus")
         _, _, scores, _ = self.engine.match(params, limit=CORPUS_SIZE)
         for s in scores:
@@ -300,10 +269,7 @@ class TestMatch:
         assert match_result == MatchResult.NOT_MATCH
 
 
-# ── _filter_matches ──────────────────────────────────────────────────────────
-
 class TestFilterMatches:
-    """_filter_matches works on pre-built (row, score) pairs — no BM25 call needed."""
 
     @pytest.fixture(autouse=True)
     def setup(self, engine):
@@ -332,8 +298,6 @@ class TestFilterMatches:
         assert "Red" not in colours
         assert "White" in colours
 
-
-# ── _convert_scores ──────────────────────────────────────────────────────────
 
 class TestConvertScores:
     @pytest.fixture(autouse=True)

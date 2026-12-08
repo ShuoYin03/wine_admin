@@ -1,50 +1,3 @@
-"""Generic curl_cffi downloader: browser-grade TLS/HTTP2 fingerprint for plain requests.
-
-Requests with ``meta['curl_cffi'] = True`` are fetched through curl_cffi (impersonating
-Chrome) instead of Scrapy's Twisted downloader. Place it late (e.g. 950) so that
-cookies/headers set by earlier middlewares (CookiesMiddleware, login middlewares) are
-already on the request; responses flow back through them as usual (Set-Cookie included).
-
-Requests answered here never reach Scrapy's downloader, so DOWNLOAD_DELAY and
-CONCURRENT_REQUESTS_PER_DOMAIN do NOT apply to them. This middleware therefore does its own
-pacing (a semaphore + minimum randomized gap between request starts).
-
-Settings:
-    CURL_CFFI_IMPERSONATE   default "chrome"
-    CURL_CFFI_TIMEOUT       default 45 seconds
-    CURL_CFFI_CONCURRENCY   default CONCURRENT_REQUESTS_PER_DOMAIN (number of exits when rotating)
-    CURL_CFFI_DELAY         default DOWNLOAD_DELAY (randomized 0.5x-1.5x)
-    CURL_CFFI_BLOCK_STATUSES             default [403, 406, 429]
-    CURL_CFFI_MAX_CONSECUTIVE_BLOCKS     default 10, then close spider ("curl_cffi_blocked")
-    CURL_CFFI_BLOCK_MARKERS              if set, a block status only counts as a block when the body
-                                         contains one of these strings (e.g. the WAF challenge page);
-                                         other 403s are ordinary responses for the spider
-
-Proxy rotation with browser warmup (for JS-challenge WAFs such as Bunny Shield):
-    CURL_CFFI_ROTATE_PROXIES      True -> every request picks an exit from the shared proxy pool
-    CURL_CFFI_INCLUDE_DIRECT      also use the machine's own IP as an exit (default False)
-    CURL_CFFI_DIRECT_SLOTS        parallel requests allowed on the direct exit (default 1)
-    CURL_CFFI_USE_POOL            take exits from the shared proxy pool (default True); False +
-                                  INCLUDE_DIRECT -> direct-only, still with pacing/warmup/block stop
-    CURL_CFFI_WARMUP_ON_DEMAND    only open Chrome for an exit after it got challenged (default False)
-    CURL_CFFI_PER_EXIT_DELAY      seconds between requests on the same exit (default CURL_CFFI_DELAY)
-    CURL_CFFI_WARMUP_URL          page to open in real Chrome per exit to pass the challenge
-    CURL_CFFI_WARMUP_SELECTOR     CSS selector that proves the real page loaded
-    CURL_CFFI_WARMUP_HEADLESS     default False (headless Chrome fails Bunny Shield)
-    CURL_CFFI_WARMUP_COOKIE_PREFIXES  challenge cookies kept per exit (default ["bunny_shield", "bunnyshield"])
-    CURL_CFFI_WARMUP_TTL          seconds a warmed session is trusted before a proactive re-warm
-                                  (Bunny Shield re-challenges ~60s after passing; default 6h)
-    CURL_CFFI_WARMUP_PARALLEL     Chrome windows allowed at once (default 1)
-    CURL_CFFI_EXIT_COOLDOWN       seconds an exit rests after a block (default 300)
-    CURL_CFFI_MAX_ATTEMPTS        exits tried per request (default 3)
-    CURL_CFFI_POW_SOLVE           solve Bunny Shield's proof-of-work in Python when challenged
-                                  (no Chrome; ~0.5s). Chrome warmup stays as fallback if it fails.
-Challenge cookies are kept per exit and never enter Scrapy's shared cookie jar.
-
-Fingerprint-defining headers (User-Agent, sec-ch-ua*, Accept-Encoding) are dropped from the
-Scrapy request so they always match the impersonated browser (or the warmed-up Chrome's UA).
-Without rotation, ``meta['proxy']`` is honoured.
-"""
 from __future__ import annotations
 
 import logging
@@ -92,12 +45,10 @@ class _Exit:
 
 
 class ExitRotator:
-    """Hands out exits (proxies, optionally the direct IP) with per-exit pacing and cooldown."""
 
     def __init__(self, proxies, include_direct=False, per_exit_delay=0.0, clock=time.monotonic, direct_slots=1):
         self.exits = [_Exit(p) for p in proxies]
         if include_direct:
-            # Several slots share the "direct" label, so they share one challenge session.
             self.exits.extend(_Exit(None) for _ in range(max(1, direct_slots)))
         self.per_exit_delay = per_exit_delay
         self.clock = clock
@@ -274,7 +225,6 @@ class CurlCffiDownloadMiddleware:
         self._track_block(response.status_code, self.is_block(response))
         return self.to_scrapy_response(request, response)
 
-    # ------------------------------------------------------------- rotation
     def _session_for(self, exit_: _Exit) -> WarmSession | None:
         if self.store is None:
             return None
@@ -283,7 +233,7 @@ class CurlCffiDownloadMiddleware:
             return session
         if self.warmup_on_demand and exit_.label not in self._needs_warm:
             return None
-        with self._warm_slots:  # bounded number of Chrome windows; exit is busy so no double warmup
+        with self._warm_slots:
             session = self.store.get(exit_.label)
             if session is None:
                 self._stat("curl_cffi/warmup")
@@ -311,7 +261,7 @@ class CurlCffiDownloadMiddleware:
             if self._is_challenge_cookie(name) or name not in cookies:
                 cookies[name] = value
         headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
-        if session.user_agent:  # PoW sessions keep curl_cffi's own impersonated UA
+        if session.user_agent:
             headers["User-Agent"] = session.user_agent
         return headers
 
@@ -326,8 +276,6 @@ class CurlCffiDownloadMiddleware:
                 session = self._session_for(exit_)
                 warm_expected = not self.warmup_on_demand or exit_.label in self._needs_warm
                 if self.store is not None and session is None and warm_expected:
-                    # Repeated warmup failures: back off exponentially (30s, 60s, ... max 1h)
-                    # so a dead exit stops tying up Chrome slots.
                     fails = self._warm_failures.get(exit_.label, 0) + 1
                     self._warm_failures[exit_.label] = fails
                     cooldown = min(self.exit_cooldown * 2 ** (fails - 1), 3600.0)
@@ -350,8 +298,7 @@ class CurlCffiDownloadMiddleware:
                     if self._solve_pow(exit_, request, response, headers):
                         self._pow_failures.pop(exit_.label, None)
                         self._track_block(response.status_code, False)
-                        continue  # exit now holds a fresh challenge cookie; retry without resting
-                    # This IP can't pass the challenge: bench it (10min, 20min, ... 1h), no Chrome.
+                        continue
                     fails = self._pow_failures.get(exit_.label, 0) + 1
                     self._pow_failures[exit_.label] = fails
                     cooldown = min(self.pow_fail_cooldown * 2 ** (fails - 1), 3600.0)
@@ -362,7 +309,6 @@ class CurlCffiDownloadMiddleware:
                     continue
                 self._track_block(response.status_code, blocked)
                 if blocked:
-                    # Challenge cookie expired or IP flagged: re-warm next time, rest this exit.
                     if self.store is not None:
                         self.store.invalidate(exit_.label)
                         self._needs_warm.add(exit_.label)
@@ -389,7 +335,6 @@ class CurlCffiDownloadMiddleware:
         return found
 
     def _solve_pow(self, exit_: _Exit, request, response, headers: dict) -> bool:
-        """Answer a Bunny Shield PoW challenge for this exit; store the resulting cookies."""
         pow_value = bunny_pow.extract_pow(response.content)
         if not pow_value or self.store is None:
             return False
@@ -446,7 +391,6 @@ class CurlCffiDownloadMiddleware:
                 fresh[name] = rest.split(";", 1)[0]
         self.store.update_cookies(exit_.label, fresh)
 
-    # --------------------------------------------------------------- common
     def is_block(self, response) -> bool:
         if response.status_code not in self.block_statuses:
             return False

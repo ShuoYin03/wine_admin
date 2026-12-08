@@ -1,10 +1,3 @@
-"""Pass a site's JS bot challenge (e.g. Bunny Shield) once per proxy with a real Chrome window,
-then hand the resulting cookies + User-Agent to a fast HTTP client (curl_cffi).
-
-Headless Chrome is detected by Bunny Shield, so the default is a visible window.
-Sessions are cached on disk per site so restarts don't need a new warmup.
-Credentials never appear in the cache or logs (keyed by ``Proxy.label``).
-"""
 from __future__ import annotations
 
 import json
@@ -49,11 +42,6 @@ def warm_up(
     timeout_s: float = 60.0,
     headless: bool = False,
 ) -> WarmSession | None:
-    """Open ``url`` through ``proxy`` in Chrome (separate process), wait for ``ready_selector``.
-
-    Runs in a child process because Scrapy's asyncio reactor installs the Windows selector
-    event loop, under which Playwright cannot spawn its driver. Credentials go via stdin only.
-    """
     label = proxy.label if proxy else "direct"
     job = {
         "proxy": proxy.url if proxy else None,
@@ -120,7 +108,6 @@ def _warm_up_in_process(
 
 
 class WarmSessionStore:
-    """Thread-safe per-proxy sessions, persisted to JSON."""
 
     def __init__(self, site: str, ttl_s: float = 6 * 3600, path: Path | None = None):
         self.path = path or DEFAULT_CACHE_PATH.parent / f"warmup_{site}.json"
@@ -161,7 +148,7 @@ class WarmSessionStore:
                 for name, value in cookies.items():
                     if value:
                         session.cookies[name] = value
-                    else:  # server cleared it
+                    else:
                         session.cookies.pop(name, None)
                 self._save()
 

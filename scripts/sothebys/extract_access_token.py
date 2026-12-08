@@ -30,10 +30,8 @@ async def get_access_token(url, cookies):
 
         page.on("response", handle_response)
 
-        # 导航到目标页面
         await page.goto(url, wait_until="domcontentloaded", timeout=60000)
 
-        # 等待 token 提取（最多 15 秒）
         start = asyncio.get_event_loop().time()
         while token_holder["token"] is None and asyncio.get_event_loop().time() - start < 15:
             await asyncio.sleep(0.5)

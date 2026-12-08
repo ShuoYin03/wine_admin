@@ -39,7 +39,6 @@ def _make_lots_client(total: int) -> MagicMock:
 
 
 def _drain_queue(work_queue: queue.Queue) -> tuple[list[dict], int]:
-    """Returns (non_sentinel_items, sentinel_count)."""
     items: list[dict] = []
     sentinels = 0
     while not work_queue.empty():
@@ -84,7 +83,7 @@ class TestSampleLotProducer:
             lots_client=lots_client,
             filters=[],
             auction_house=None,
-            sample_size=100,  # more than total
+            sample_size=100,
             seed=42,
             work_queue=work_queue,
             worker_count=1,
@@ -124,7 +123,7 @@ class TestSampleLotProducer:
             assert "wine_name" in item
             assert "lot_producer" in item
             assert "lot_external_id" in item
-            assert item["lot_offset"] == 0  # sample mode always uses offset=0
+            assert item["lot_offset"] == 0
 
     def test_empty_db_produces_only_sentinels(self) -> None:
         mock = MagicMock()
@@ -151,7 +150,6 @@ class TestSampleLotProducer:
         assert sentinels == 3
 
     def test_deterministic_with_same_seed(self) -> None:
-        """Same seed must produce the same offset selection."""
         lots_client = _make_lots_client(100)
         recorded_offsets: list[list[int]] = []
 

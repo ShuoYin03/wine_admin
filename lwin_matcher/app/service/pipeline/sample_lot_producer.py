@@ -6,17 +6,10 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-_SENTINEL = None  # Signals workers to stop
+_SENTINEL = None
 
 
 class SampleLotProducer:
-    """
-    Fetches a random sample of lots from DB using concurrent individual offset queries,
-    then places each lot_item as a work unit onto the work_queue.
-
-    Interface-compatible with LotProducer: same work item format and sentinel logic.
-    Runs in a single dedicated thread.
-    """
 
     def __init__(
         self,
@@ -39,7 +32,6 @@ class SampleLotProducer:
         self._shutdown_event = shutdown_event
 
     def run(self) -> int:
-        """Produce sampled lot_items onto the queue. Returns total items produced."""
         _, total_lots = self._lots_client.query_lots_with_items_and_auction(
             filters=self._filters,
             auction_house=self._auction_house,

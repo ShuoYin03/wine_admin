@@ -9,10 +9,6 @@ _SENTINEL = None
 
 
 class LotItemProducer:
-    """
-    Reads eligible lot_items with a stable keyset cursor and places each item
-    onto the work queue.
-    """
 
     def __init__(
         self,

@@ -13,11 +13,6 @@ PAST_AUCTIONS_URL = "https://www.tajan.com/en/past/"
 
 
 def http_get(url: str, timeout_s: int = 30) -> HtmlResponse:
-    """Fetch a page the way the spider does: plain HTTP, no browser.
-
-    Tajan's AWS WAF answers headless Chromium with a "Human Verification" page;
-    plain HTTP clients get the server-rendered HTML.
-    """
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout_s) as response:
         html = response.read().decode("utf-8", errors="replace")
@@ -27,7 +22,6 @@ def http_get(url: str, timeout_s: int = 30) -> HtmlResponse:
 
 
 class TestTajanPastAuctionsPage(unittest.TestCase):
-    """Verify the Tajan past-auctions listing page is still parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -102,11 +96,9 @@ class TestTajanPastAuctionsPage(unittest.TestCase):
 
 
 class TestTajanAuctionPage(unittest.TestCase):
-    """Verify a Tajan auction detail page (lot-listing page) is still parseable."""
 
     @classmethod
     def setUpClass(cls):
-        # Get a wine auction URL from the listing
         try:
             listing = http_get(PAST_AUCTIONS_URL)
         except Exception as e:
@@ -123,13 +115,11 @@ class TestTajanAuctionPage(unittest.TestCase):
         if wine_url is None:
             raise unittest.SkipTest("No wine/spirits auction found on listing page")
 
-        # The auction detail page may link to the lot listing via div.sale-ctas
         try:
             detail_page = http_get(wine_url)
         except Exception as e:
             raise unittest.SkipTest(f"Tajan auction detail page unreachable: {e}")
 
-        # Find the lot listing link
         lot_list_url = None
         for a in detail_page.css("div.sale-ctas a"):
             text = (a.css("::text").get() or "").lower()
@@ -138,7 +128,6 @@ class TestTajanAuctionPage(unittest.TestCase):
                 lot_list_url = href
                 break
         if lot_list_url is None:
-            # Fall back to first link in sale-ctas that isn't calameo
             for a in detail_page.css("div.sale-ctas a"):
                 href = a.css("::attr(href)").get() or ""
                 if "calameo.com" not in href:
@@ -154,7 +143,6 @@ class TestTajanAuctionPage(unittest.TestCase):
             except Exception as e:
                 raise unittest.SkipTest(f"Tajan lot list page unreachable: {e}")
         else:
-            # Use the detail page itself as fallback
             cls.response = detail_page
             cls.source = "detail"
 
@@ -186,7 +174,6 @@ class TestTajanAuctionPage(unittest.TestCase):
         lots = self.response.css("div.lotListItem")
         if not lots:
             self.skipTest("No lot containers found")
-        # Not all lots may have estimates; just check the selector works on at least one
         estimates = [
             lot.css("p.lot-estimate::text").get()
             for lot in lots[:10]

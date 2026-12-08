@@ -28,7 +28,6 @@ LIMIT %s;
 
 
 def main() -> None:
-    # TODO: Replace with your real connection parameters
     conn_params = {
         "host": "localhost",
         "port": 5432,

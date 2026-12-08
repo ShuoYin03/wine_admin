@@ -1,7 +1,3 @@
-"""
-Data Quality Report — per auction house
-Run: D:\Anaconda\envs\wine_admin\python.exe scripts/data_quality_report.py
-"""
 from __future__ import annotations
 
 import sys
@@ -73,7 +69,6 @@ def main() -> None:
     print("║" + "  WINE ADMIN — DATA QUALITY REPORT".center(68) + "║")
     print("╚" + "═" * 68 + "╝")
 
-    # global summary
     cur.execute("SELECT COUNT(*) FROM auctions");  total_auctions = cur.fetchone()[0]
     cur.execute("SELECT COUNT(*) FROM lots");       total_lots     = cur.fetchone()[0]
     cur.execute("SELECT COUNT(*) FROM lot_items");  total_items    = cur.fetchone()[0]
@@ -89,7 +84,6 @@ def main() -> None:
     for house in houses:
         section(f"AUCTION HOUSE: {house}")
 
-        # ── auctions ──────────────────────────────────────────────────────
         cur.execute("SELECT COUNT(*) FROM auctions WHERE auction_house = %s", (house,))
         n_auctions: int = cur.fetchone()[0]
 
@@ -121,7 +115,6 @@ def main() -> None:
         if (v := cur.fetchone()[0]):
             print(f"    ⚠  year ≠ EXTRACT(year FROM start_date) : {v}")
 
-        # ── auction_sales ─────────────────────────────────────────────────
         if n_sales > 0:
             subsection(f"Auction Sales  (total: {n_sales})")
             null_rows = []
@@ -148,7 +141,6 @@ def main() -> None:
             if (v := cur.fetchone()[0]):
                 print(f"    ⚠  total_sales < 0 : {v}")
 
-        # ── lots ──────────────────────────────────────────────────────────
         cur.execute(
             "SELECT COUNT(*) FROM lots l "
             "JOIN auctions a ON a.external_id = l.auction_id WHERE a.auction_house = %s", (house,))
@@ -203,7 +195,6 @@ def main() -> None:
         if (v := cur.fetchone()[0]):
             print(f"    ⚠  sold_date outside auction date range : {v}")
 
-        # ── lot_items ─────────────────────────────────────────────────────
         cur.execute(
             "SELECT COUNT(*) FROM lot_items li "
             "JOIN lots l ON l.external_id = li.lot_id "
@@ -222,7 +213,6 @@ def main() -> None:
                 null_rows.append((f, cur.fetchone()[0], n_items))
             null_table(null_rows)
 
-            # unusual vintage values
             cur.execute(
                 "SELECT COUNT(*) FROM lot_items li "
                 "JOIN lots l ON l.external_id = li.lot_id "

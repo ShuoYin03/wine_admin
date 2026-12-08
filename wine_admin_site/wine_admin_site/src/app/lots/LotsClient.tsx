@@ -40,7 +40,6 @@ const LotContent = ({ initialCount, initialPage, initialPageSize }: LotsClientPr
     const [page, setPage] = useState<number>(initialPage);
     const [page_size, setPageSize] = useState<number>(initialPageSize);
 
-    // Sync state changes to URL for Server Component data fetching
     useEffect(() => {
         const payload = {
             filters: JSON.stringify(filters),

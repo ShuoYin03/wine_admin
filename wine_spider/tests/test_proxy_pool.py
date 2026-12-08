@@ -37,13 +37,13 @@ def test_pool_sticky_cooldown_is_per_site():
     a, b = parse_proxy_list("a:1 b:2")
     pool = ProxyPool([a, b], cooldown_seconds=60, clock=clock)
     first = pool.get("x")
-    assert pool.get("x") == first  # sticky
+    assert pool.get("x") == first
     pool.mark_bad(first, "x")
     other = pool.get("x")
     assert other != first
-    assert pool.available_count("y") == 2  # other site unaffected
+    assert pool.available_count("y") == 2
     pool.mark_bad(other, "x")
-    assert pool.get("x") is None  # all cooling down
+    assert pool.get("x") is None
     clock.t = 61
     assert pool.get("x") in (a, b)
     assert pool.stats("x")[first.label]["failed"] == 1

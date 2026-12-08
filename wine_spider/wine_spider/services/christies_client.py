@@ -23,8 +23,6 @@ class ChristiesClient:
         if filterids:
             params["filterids"] = "|" + filterids + "|"
 
-        # if action == "paging":
-        #     params["loadall"] = "true"
 
         return f"{url}?{urlencode(params)}"
     

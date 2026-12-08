@@ -41,8 +41,6 @@ class TajanSpider(BaseAuctionSpider):
         "ROBOTSTXT_OBEY": False,
         "LOG_LEVEL": "INFO",
         "LOG_FILE": build_spider_log_file("tajan.log"),
-        # Tajan's AWS WAF challenges headless Chromium and curl_cffi's Chrome
-        # fingerprints but serves plain HTTP clients; the pages are server-rendered.
         "DOWNLOAD_HANDLERS": {
             "http": "scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler",
             "https": "scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler",
@@ -63,7 +61,6 @@ class TajanSpider(BaseAuctionSpider):
         "RETRY_HTTP_CODES": [408, 429, 500, 502, 503, 504, 522, 524],
         "REQUEST_TIMING_SUCCESS_SAMPLE_RATE": 25,
         "REQUEST_TIMING_SLOW_SECONDS": 30,
-        # "JOBDIR": "wine_spider/crawl_state/tajan",
     }
 
     def __init__(self, *args, **kwargs):
@@ -218,9 +215,6 @@ class TajanSpider(BaseAuctionSpider):
 
         auction_link = self.select_auction_catalog_link(response)
         if not auction_link and self.is_catalog_link(response.url) and "displayNum" not in response.url:
-            # Older sales link straight to the catalogue, served 60 lots a page. Reload it
-            # at 180 a page: the next-page links are built at 180, and mixing the two
-            # sizes skips lots 61-180.
             auction_link = response.url
 
         if auction_link:
@@ -279,7 +273,6 @@ class TajanSpider(BaseAuctionSpider):
         if auction_id:
             progress.mark_started(auction_id)
 
-        # server-rendered list view; the grid view ("div.row.lot-container") is built by React
         lots = response.css("div.lotListItem") or response.css("div.row.lot-container > div")
         current_page = self.extract_page_number(response.url)
         next_page_url = self.extract_next_catalog_page_url(response, current_page)
@@ -391,7 +384,6 @@ class TajanSpider(BaseAuctionSpider):
         lot_item["low_estimate"] = low_estimate
         lot_item["high_estimate"] = high_estimate
         lot_item["sold"] = lot_item["end_price"] is not None and lot_item["end_price"] > 0
-        # Tajan sales are single-day; a sold lot was sold on the sale date
         lot_item["sold_date"] = self.auction_start_date(auction_id) if lot_item["sold"] else None
         lot_item["success"] = True
 
@@ -430,8 +422,6 @@ class TajanSpider(BaseAuctionSpider):
         yield from self.yield_lot_with_detail_items(lot_item, producers, vintages)
 
     def parse_lot_from_listing_when_confident(self, lot_item):
-        # the listing cuts long titles with "..." and a mixed lot lists one wine per line:
-        # both need the full text from the detail page
         name = (lot_item.get("lot_name") or "").rstrip()
         if name.endswith(("...", "…")) or is_mixed_lot(name):
             return None
@@ -507,7 +497,6 @@ class TajanSpider(BaseAuctionSpider):
     def yield_lot_with_detail_items(self, lot_item, producers, vintages):
         yield lot_item
 
-        # "Ensemble de ..." lists each wine: one detail per wine with its own producer and vintage
         components = split_components(lot_item.get("lot_name"))
         if components:
             producers = [component_producer(component) for component in components]
@@ -540,16 +529,12 @@ class TajanSpider(BaseAuctionSpider):
     )
 
     _QUANTITY_PATTERN = _QUANTITY_RE.pattern
-    # "Ensemble de 12 bouteilles 6 bouteilles X ... 6 bouteilles Y": the header is the total
     _MIXED_LOT_HEADER_RE = re.compile(
         rf"^\W*(?:ensemble|lot)\s+de\s+({_QUANTITY_PATTERN}(?:\s*(?:et|,|&)\s*{_QUANTITY_PATTERN})*)",
         re.IGNORECASE,
     )
 
     def extract_volume_from_lot_name(self, lot_name: str | None) -> tuple[int | None, str | None, int | None]:
-        """(units, first format, total ml), summed over every "n format" in the text:
-        "1 Magnum X ... 1 Bouteille Y" is 2 units, 2250ml. A mixed-lot header
-        ("Ensemble de 12 bouteilles ...") already holds the total, so only it counts."""
         text = self.clean_text(lot_name)
         header = self._MIXED_LOT_HEADER_RE.match(text)
         if header:
@@ -611,8 +596,6 @@ class TajanSpider(BaseAuctionSpider):
             query["pageNum"] = str(page_num)
         elif "pageNum" not in query:
             query["pageNum"] = "1"
-        # Auction pages link "/en/v1/auction-catalog/<slug>/"; that 301s to a 404.
-        # The catalogue itself is served at "/v1/auction-catalog/<slug>".
         path = re.sub(r"^/[a-z]{2}(?=/v1/auction-catalog/)", "", parts.path).rstrip("/")
         return urlunsplit((
             parts.scheme,
@@ -756,8 +739,6 @@ class TajanSpider(BaseAuctionSpider):
     _TIME_ZONE_RE = re.compile(r"\s*\b(?:CEST|CET|UTC|GMT|NONE)\b\s*$", re.IGNORECASE)
 
     def build_auction_external_id(self, title: str, raw_date: str | None, raw_time: str | None) -> str:
-        # The site labels every sale with the zone in force on the day you look
-        # ("2.00 PM CEST" in summer, "2.00 PM CET" in winter), so it is left out of the ID.
         sale_time = self._TIME_ZONE_RE.sub("", self.clean_text(raw_time))
         return f"tajan_{generate_external_id(f'{title} {raw_date} {sale_time}')}"
 

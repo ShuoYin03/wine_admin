@@ -120,7 +120,6 @@ def test_rotation_uses_per_exit_session_and_keeps_login_cookie(tmp_path):
     assert f"bunny_shield=B-{label}" in sent["headers"]["Cookie"]
     assert "SESS=login" in sent["headers"]["Cookie"] and "stale" not in sent["headers"]["Cookie"]
     assert sent["headers"]["User-Agent"] == "UA-" + label
-    # challenge cookie kept per exit, not leaked into Scrapy's jar
     assert resp.headers.getlist("Set-Cookie") == [b"SESS=keep"]
     assert store.get(label).cookies["bunny_shield"] == "NEW"
 
@@ -167,9 +166,9 @@ def test_on_demand_warmup_only_after_challenge(tmp_path):
     mw.exit_cooldown = 0
     mw.rotator.exits = mw.rotator.exits[:1]
     mw._download(Request("https://x/a", meta={"curl_cffi": True}))
-    assert warmed == []  # no Chrome while the site lets us through
+    assert warmed == []
     mw._download(Request("https://x/b", meta={"curl_cffi": True}))
-    assert warmed == ["10.0.0.1:1"]  # challenged once -> warmed -> retried
+    assert warmed == ["10.0.0.1:1"]
     assert len(calls) == 3
 
 
@@ -177,7 +176,7 @@ def test_plain_403_is_not_a_block_when_markers_set(tmp_path):
     mw, warmed, calls, store = _rotating_mw(tmp_path, [403])
     mw.block_markers = (b"Establishing a secure connection",)
     resp = mw._download(Request("https://x/lots?page=16", meta={"curl_cffi": True}))
-    assert resp.status == 403 and len(calls) == 1  # handed to the spider, no retry/rewarm
+    assert resp.status == 403 and len(calls) == 1
     assert mw.consecutive_blocks == 0
 
 
@@ -208,7 +207,7 @@ def test_challenge_is_solved_with_pow_instead_of_chrome(tmp_path):
 
     replies = iter([
         R(403, b'<script src="/.bunny-shield/x.js"></script><body data-pow="u#c#9#s">', ["bunny_shield_id_1=ID; Path=/"]),
-        R(200, b"", ["bunny_shield=PASS; Path=/"]),  # verify-pow
+        R(200, b"", ["bunny_shield=PASS; Path=/"]),
         R(200, b"<html>lot</html>"),
     ])
 
@@ -218,7 +217,7 @@ def test_challenge_is_solved_with_pow_instead_of_chrome(tmp_path):
 
     mw.request_func = fake_request
     resp = mw._download(Request("https://x/lot", meta={"curl_cffi": True}))
-    assert resp.status == 200 and warmed == []  # no Chrome
+    assert resp.status == 200 and warmed == []
     method, url, headers = sent[1]
     assert (method, url) == ("POST", "https://x/.bunny-shield/verify-pow")
     assert headers["BunnyShield-Challenge-Response"] == "u#c#9#s#7"
@@ -232,7 +231,7 @@ def test_failed_pow_benches_exit_and_switches(tmp_path):
     mw.pow_solve = True
     mw.warmup_on_demand = True
     mw.block_markers = (b"bunny-shield",)
-    mw.pow_solver = lambda pow_value: None  # unsolvable / verify fails
+    mw.pow_solver = lambda pow_value: None
     sent = []
 
     class R:
@@ -243,8 +242,8 @@ def test_failed_pow_benches_exit_and_switches(tmp_path):
     replies = iter([R(403, b'/.bunny-shield/ data-pow="u#c#9#s"'), R(200, b"<html>lot</html>")])
     mw.request_func = lambda method, url, **kw: sent.append(kw.get("proxies")) or next(replies)
     resp = mw._download(Request("https://x/lot", meta={"curl_cffi": True}))
-    assert resp.status == 200 and warmed == []  # no Chrome fallback
-    assert sent[0] != sent[1]  # switched to the other exit
+    assert resp.status == 200 and warmed == []
+    assert sent[0] != sent[1]
     benched = [e for e in mw.rotator.exits if e.cooldown_until > 0]
     assert len(benched) == 1 and benched[0].cooldown_until - mw.rotator.clock() > 500
 
@@ -254,4 +253,4 @@ def test_direct_slots_run_in_parallel_with_one_label():
     rot = ExitRotator([], include_direct=True, direct_slots=3)
     got = [rot.acquire(timeout=0.1) for _ in range(3)]
     assert all(got) and {e.label for e in got} == {"direct"}
-    assert rot.acquire(timeout=0.05) is None  # all three busy
+    assert rot.acquire(timeout=0.05) is None

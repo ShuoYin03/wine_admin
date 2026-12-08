@@ -16,12 +16,6 @@ from shared.database.auctions_client import AuctionsClient
 
 
 class BagheraSpider(BaseAuctionSpider):
-    """Baghera Wines past auctions.
-
-    Per auction: listing pages (50 lots each) -> results PDF, if published -> every lot's
-    detail page in parallel. The detail page carries region, country, producer, vintage,
-    type and formats, so no per-filter-value requests are needed.
-    """
 
     name = "baghera_spider"
     allowed_domains = []
@@ -64,7 +58,6 @@ class BagheraSpider(BaseAuctionSpider):
     def auction_id_for(self, url):
         return build_auction_external_id(self.baghera_client.catalogue_id(url))
 
-    # ------------------------------------------------------------------ auction + listing
     def parse_auction_page(self, response):
         original_url = response.meta.get("original_url")
         auction_id = self.auction_id_for(original_url or response.url)
@@ -113,7 +106,6 @@ class BagheraSpider(BaseAuctionSpider):
             yield from self.lot_detail_requests(state)
 
     def collect_listing_lots(self, response, state):
-        """Add this page's lots to ``state["lots"]`` (base fields; the detail page fills in the rest)."""
         auction_id = state["auction_id"]
         lots = state["lots"]
         currency = state["currency"]
@@ -147,8 +139,6 @@ class BagheraSpider(BaseAuctionSpider):
                 high_estimate = int(lot_info_html.css("tr:nth-last-child(1) span.estimation_haute_ori::text").get().replace(" ", "")),
                 success = True,
                 url = lot_html.css("a.lien-lot::attr(href)").get(),
-                # The pipeline only updates fields present on the item, so start every field we
-                # derive later from None: a re-crawl then also clears values that are no longer true.
                 end_price = None,
                 sold = None,
                 volume = None,
@@ -161,7 +151,7 @@ class BagheraSpider(BaseAuctionSpider):
             try:
                 lot_item["volume"] = lot_unit * unit_format_to_volume(lot_unit_format)
             except NoPreDefinedVolumeIdentifierException:
-                pass  # e.g. mixed lots; the detail page gives the real formats
+                pass
 
             lots[sequence_external_id] = {"lot_item": lot_item, "unit_format": lot_unit_format}
 
@@ -173,7 +163,6 @@ class BagheraSpider(BaseAuctionSpider):
             'or contains(normalize-space(.), "Sale result"))]/@href'
         ).get()
 
-    # ------------------------------------------------------------------ results PDF
     def parse_pdf(self, response):
         state = response.meta["state"]
         if response.status >= 400:
@@ -182,7 +171,6 @@ class BagheraSpider(BaseAuctionSpider):
             text = self.pdf_parser.parse(response.body)
             for line in iter_result_lines(text, set(state["lots"])):
                 self.apply_pdf_sale_result_line(state["lots"], line)
-            # single-day sales: a lot sold in the PDF was sold on the sale date
             for lot in state["lots"].values():
                 if lot.get("lot_item") and lot["lot_item"].get("sold"):
                     lot["lot_item"]["sold_date"] = state.get("sale_date")
@@ -193,13 +181,11 @@ class BagheraSpider(BaseAuctionSpider):
         yield from self.lot_detail_requests(failure.request.meta["state"])
 
     def extract_pdf_line_price(self, line):
-        """Price from a "Sale results" PDF line. These prices include the buyer's premium
-        (e.g. 793 = 650 hammer x 1.22) and are stored as-is in ``end_price``."""
         processed_line = extract_lot_part(line)
         if not processed_line:
             return None
 
-        price = processed_line.split(" ", 1)[1]  # may itself contain separators, e.g. "18 000"
+        price = processed_line.split(" ", 1)[1]
         price = re.sub(r"[^\d]", "", price)
         if price.isdigit() and int(price) > 0:
             return int(price)
@@ -234,7 +220,6 @@ class BagheraSpider(BaseAuctionSpider):
         if not lot_item:
             return False
         if lot_item.get("end_price"):
-            # Wrapped description lines can start with a number too; the lot's own line comes first.
             self.logger.warning(
                 "Ignoring second PDF price %s for lot %s (kept %s).",
                 price, sequence_external_id, lot_item["end_price"],
@@ -245,9 +230,7 @@ class BagheraSpider(BaseAuctionSpider):
         lot_item["sold"] = True
         return True
 
-    # ------------------------------------------------------------------ lot detail pages
     def lot_detail_requests(self, state):
-        """One independent request per lot, so they all run concurrently."""
         for sequence_external_id, lot in state["lots"].items():
             if not lot["lot_item"].get("url"):
                 yield from self.listing_only_items(lot)
@@ -414,10 +397,8 @@ class BagheraSpider(BaseAuctionSpider):
         return parser.parse(text.split(" (")[0].strip()).date() if text else None
 
     def parse_auction(self, auction_info, auction_title, url, auction_id):
-        # li 2: "03 July 2024 01:00 PM (Europe/Paris)" -- the bracket is a time zone, not the venue.
         auction_time_text = auction_info.css("li:nth-child(2) span::text").get().strip()
         auction_time = parser.parse(auction_time_text.split(" (")[0].strip())
-        # li 3: venue, e.g. "LIVESTREAMED ONLINE AUCTION, FROM GENEVA", "Singapore", "ONLINE"
         location = auction_info.css("li:nth-child(3)").xpath("normalize-space(.)").get()
         city, continent = parse_auction_city(location, auction_title)
 

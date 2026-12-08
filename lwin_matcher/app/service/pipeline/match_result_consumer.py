@@ -16,10 +16,6 @@ class ConsumerStats:
 
 
 class MatchResultConsumer:
-    """
-    Drains the result queue, bulk-upserts match rows, and writes a checkpoint
-    only after all workers have completed successfully.
-    """
 
     def __init__(
         self,

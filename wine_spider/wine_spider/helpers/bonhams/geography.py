@@ -1,10 +1,3 @@
-"""Wine region and country for a Bonhams lot, read from names the catalogue already prints.
-
-Bonhams catalogues name the appellation in the lot title or in the italic line under it
-("Chateau Pichon Baron 1989" / "Pauillac, 2eme Cru Classe", "Griotte-Chambertin 1995"), and
-whisky lots name the distillery ("Springbank-32 year old"). Only a few catalogues print a
-"Region:" line, so the names below are looked up when that line is missing.
-"""
 from __future__ import annotations
 
 import re
@@ -12,8 +5,6 @@ import unicodedata
 
 from wine_spider.helpers.continent_parser import country_name, region_to_country
 
-# region -> (country, names that place a wine there). Names are matched as whole words,
-# accent- and case-insensitive, with hyphens treated as spaces.
 _PLACES: dict[str, tuple[str, list[str]]] = {
     "Bordeaux": ("France", [
         "Bordeaux", "Pauillac", "Margaux", "St Julien", "Saint Julien", "St Estephe", "Saint Estephe",
@@ -183,7 +174,6 @@ _PLACES: dict[str, tuple[str, list[str]]] = {
     "India": ("India", ["Amrut", "Paul John"]),
 }
 
-# A Château name alone does not say where it is, nor do these, so a match on them is ignored.
 _AMBIGUOUS = {"Port", "Imperial", "Bond", "Graham", "Taylor", "Fino", "Jura", "Keller", "Hine",
               "Salon", "Cristal", "Palmer", "Sena", "Ridge", "Krug", "Grange"}
 
@@ -193,7 +183,6 @@ def _key(text: str) -> str:
     return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", ascii_text.lower()).split()) + " "
 
 
-# longest names first, so "Napa Valley" wins over "Napa" and "Corton Charlemagne" over "Corton"
 _NAMES = sorted(
     (
         (_key(name), region, country)
@@ -203,7 +192,6 @@ _NAMES = sorted(
     ),
     key=lambda entry: -len(entry[0]),
 )
-# Unambiguous only with their own context: "Graham's 1977 Vintage Port", "Krug 1990 Champagne"
 _CONTEXT_NAMES = {
     "Port": ("Douro", "Portugal", r" (?:vintage|tawny|colheita|late bottled|lbv|ruby|white) port |\bport \d{4} | \d{4} port "),
     "Krug": ("Champagne", "France", r"(?<!charles) krug "),
@@ -213,19 +201,16 @@ _CONTEXT_NAMES = {
 
 
 _CASK_RE = re.compile(r" (?:sherry |wine |port )?(?:cask|casks|finish|finished|wood|barrel|barrels|butt|butts|hogshead|matured)\b")
-# whisky bottler lines name the bottler's town, not the distillery's: "Bottled 2014, by ..., Linkwood"
 _BOTTLER_RE = re.compile(r"\b(?:bottled|distilled)\b", re.IGNORECASE)
 
 
 def place_in_text(text: str | None) -> tuple[str, str] | None:
-    """(region, country) of the first place name in the text, or None."""
     if not text:
         return None
     key = _key(text)
     for name, region, country in _NAMES:
         start = key.find(name)
         while start != -1:
-            # "Marsala Cask", "Amontillado Finish", "Chateau Margaux Cask": the cask, not the origin
             if not _CASK_RE.match(key, start + len(name) - 1):
                 return region, country
             start = key.find(name, start + 1)
@@ -238,11 +223,6 @@ def place_in_text(text: str | None) -> tuple[str, str] | None:
 def lot_geography(
     stated_region: str | None, texts: list[str | None]
 ) -> tuple[str | None, str | None]:
-    """Region and country of a lot.
-
-    The catalogue's own "Region:" line wins. A region that names a country ("Japan") is the
-    country. Otherwise the first text that names a known place gives both.
-    """
     if stated_region:
         country = country_name(stated_region)
         if country:

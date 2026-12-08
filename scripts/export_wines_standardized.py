@@ -166,7 +166,6 @@ def row_matches(patterns: list[str], lot_name: str, lot_producer: str) -> bool:
 
 
 def main() -> None:
-    # TODO: Replace with your real connection parameters
     conn_params = {
         "host": "localhost",
         "port": 5432,

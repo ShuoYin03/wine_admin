@@ -1,5 +1,3 @@
-"""Christie's results calendar (/en/results/YYYY/MM?category=14), a Next.js page whose sale
-cards are in the streamed `self.__next_f.push([1, "..."])` payload."""
 from __future__ import annotations
 
 import json
@@ -24,7 +22,6 @@ def _sale_url(path: str, sale_id: str, sale_number: str) -> str:
 
 
 def parse_results_cards(html: str) -> list[dict] | None:
-    """One dict per sale card; None when the page has no calendar payload at all."""
     payload = _payload(html)
     if "calendar-auction-card" not in payload and '"monthGroups"' not in payload:
         return None

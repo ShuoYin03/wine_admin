@@ -14,15 +14,14 @@ FEED_EXPORT_ENCODING = "utf-8"
 LOG_LEVEL = "DEBUG"
 
 AUTOTHROTTLE_ENABLED = True
-AUTOTHROTTLE_START_DELAY = 1.0   # Initial download delay
-AUTOTHROTTLE_MAX_DELAY = 3    # Maximum download delay in high latencies
+AUTOTHROTTLE_START_DELAY = 1.0
+AUTOTHROTTLE_MAX_DELAY = 3
 AUTOTHROTTLE_TARGET_CONCURRENCY = 16
 
 DOWNLOADER_MIDDLEWARES = {
    'wine_spider.middlewares.playwright_resource_blocker_middleware.PlaywrightResourceBlockerMiddleware': 200,
    'wine_spider.middlewares.request_timing_middleware.RequestTimingMiddleware': 100,
    'wine_spider.middlewares.request_delay_middleware.RequestDelayMiddleware': 90,
-   # Shared proxy pool; inactive unless a spider sets PROXY_POOL_ENABLED = True.
    'wine_spider.middlewares.proxy_middleware.ProxyPoolMiddleware': 350,
 }
 
@@ -60,29 +59,4 @@ LOGGING = {
 import logging
 logging.getLogger('scrapy-playwright').setLevel(logging.WARNING)
 
-# PLAYWRIGHT_BROWSER_TYPE = "chromium"
 
-# The download delay setting will honor only one of:
-#CONCURRENT_REQUESTS_PER_DOMAIN = 16
-#CONCURRENT_REQUESTS_PER_IP = 16
-
-# Disable Telnet Console (enabled by default)
-#TELNETCONSOLE_ENABLED = False
-
-# Override the default request headers:
-#DEFAULT_REQUEST_HEADERS = {
-#    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-#    "Accept-Language": "en",
-#}
-
-#EXTENSIONS = {
-#    "scrapy.extensions.telnet.TelnetConsole": None,
-#}
-
-# Enable and configure HTTP caching (disabled by default)
-# See https://docs.scrapy.org/en/latest/topics/downloader-middleware.html#httpcache-middleware-settings
-#HTTPCACHE_ENABLED = True
-#HTTPCACHE_EXPIRATION_SECS = 0
-#HTTPCACHE_DIR = "httpcache"
-#HTTPCACHE_IGNORE_HTTP_CODES = []
-#HTTPCACHE_STORAGE = "scrapy.extensions.httpcache.FilesystemCacheStorage"

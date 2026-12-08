@@ -4,13 +4,11 @@ import numpy as np
 from sqlalchemy import create_engine, Column, Integer, BigInteger, String, DateTime
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-# 1. 数据库连接配置
 db_url = os.getenv('DB_URL')
 engine = create_engine(db_url, echo=False)
 Session = sessionmaker(bind=engine)
 Base = declarative_base()
 
-# 2. SQLAlchemy ORM模型
 class LwinDatabaseModel(Base):
     __tablename__ = 'lwin_database'
     id = Column(Integer, primary_key=True)
@@ -41,7 +39,6 @@ csv_path = '../../files/LWINdatabase.xlsx'
 df = pd.read_excel(csv_path, header=0)
 
 def clean_numeric_value(val):
-    """彻底清理数值，确保nan转换为None"""
     if val is None:
         return None
     if pd.isna(val) or pd.isnull(val):
@@ -51,7 +48,6 @@ def clean_numeric_value(val):
         if val == '' or val.lower() == 'nan':
             return None
     try:
-        # 先转换为float检查是否为有效数字
         float_val = float(val)
         if np.isnan(float_val) or np.isinf(float_val):
             return None
@@ -60,7 +56,6 @@ def clean_numeric_value(val):
         return None
 
 def clean_string_value(val):
-    """清理字符串值"""
     if val is None or pd.isna(val) or pd.isnull(val):
         return None
     if isinstance(val, str):
@@ -71,7 +66,6 @@ def clean_string_value(val):
     return str(val).strip() if str(val).strip() else None
 
 def clean_date_value(val):
-    """清理日期值"""
     if val is None or pd.isna(val) or pd.isnull(val):
         return None
     try:
@@ -83,14 +77,12 @@ def clean_date_value(val):
 
 print("Starting data cleaning...")
 
-# 彻底清理数值列
 numeric_columns = ['LWIN', 'FIRST_VINTAGE', 'FINAL_VINTAGE']
 for col in numeric_columns:
     if col in df.columns:
         print(f"Cleaning numeric column: {col}")
         df[col] = df[col].apply(clean_numeric_value)
 
-# 清理字符串列
 string_columns = ['STATUS', 'DISPLAY_NAME', 'PRODUCER_TITLE', 'PRODUCER_NAME', 
                  'WINE', 'COUNTRY', 'REGION', 'SUB_REGION', 'SITE', 'PARCEL', 
                  'COLOUR', 'TYPE', 'SUB_TYPE', 'DESIGNATION', 'CLASSIFICATION', 
@@ -101,31 +93,26 @@ for col in string_columns:
         print(f"Cleaning string column: {col}")
         df[col] = df[col].apply(clean_string_value)
 
-# 清理日期列
 date_columns = ['DATE_ADDED', 'DATE_UPDATED']
 for col in date_columns:
     if col in df.columns:
         print(f"Cleaning date column: {col}")
         df[col] = df[col].apply(clean_date_value)
 
-# 最后一步：将剩余的nan值替换为None
 df = df.replace([np.nan, pd.NaT], None)
 
 print("Data cleaning completed. Creating objects...")
 
-# 验证数据完整性并创建对象
 objects = []
 error_count = 0
 
 for index, row in df.iterrows():
     try:
-        # 额外验证关键字段
         lwin_val = row.get('LWIN')
         print(f"Processing row {index} with LWIN: {lwin_val}")
         first_vintage_val = row.get('FIRST_VINTAGE')
         final_vintage_val = row.get('FINAL_VINTAGE')
         
-        # 确保没有nan值传递给数据库
         if pd.isna(lwin_val):
             lwin_val = None
         if pd.isna(first_vintage_val):
@@ -133,7 +120,6 @@ for index, row in df.iterrows():
         if pd.isna(final_vintage_val):
             final_vintage_val = None
             
-        # 验证并转换数据类型
         if lwin_val is not None:
             print("I am here")
             try:
@@ -211,10 +197,8 @@ for index, row in df.iterrows():
 print(f"Processed {len(objects)} records for insertion")
 print(f"Encountered {error_count} errors during processing")
 
-# 批量插入数据
 session = Session()
 try:
-    # 先测试插入一条记录
     if objects:
         print("Testing with first record...")
         test_obj = objects[0]
@@ -222,20 +206,16 @@ try:
         session.commit()
         print("Test record inserted successfully")
         
-        # 移除已插入的测试记录
         objects = objects[1:]
     
-    # 分批处理剩余记录
-    batch_size = 500  # 减小批次大小
-    total_inserted = 1  # 包含测试记录
+    batch_size = 500
+    total_inserted = 1
     
     for i in range(0, len(objects), batch_size):
         batch = objects[i:i+batch_size]
         
-        # 额外验证批次中的每个对象
         clean_batch = []
         for obj in batch:
-            # 最后一次检查nan值
             if (hasattr(obj, 'first_vintage') and pd.isna(obj.first_vintage)):
                 obj.first_vintage = None
             if (hasattr(obj, 'final_vintage') and pd.isna(obj.final_vintage)):
@@ -258,10 +238,9 @@ except Exception as e:
     import traceback
     traceback.print_exc()
     
-    # 尝试单条插入来定位问题
     print("\nTrying to identify problematic record...")
     if objects:
-        for i, obj in enumerate(objects[:10]):  # 检查前10条记录
+        for i, obj in enumerate(objects[:10]):
             try:
                 session.add(obj)
                 session.commit()

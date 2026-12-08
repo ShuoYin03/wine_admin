@@ -4,10 +4,7 @@ from scrapy import signals
 from scrapy_playwright.page import PageMethod
 
 class AwsWafBypassMiddleware:
-    """Detect AWS WAF challenge pages and back off instead of scraping bad data."""
 
-    # Zachys pages that loaded fine still embed the WAF SDK script
-    # (edge.sdk.awswaf.com/.../challenge.js), so "awswaf" alone is not a marker.
     DEFAULT_CHALLENGE_MARKERS = (
         "challenge-container",
         "aws-waf-token",

@@ -12,8 +12,6 @@ import re
 import unicodedata
 
 
-# Top-level article categories on the catalogue page (e.g. lot 66975 sits under "Burgund").
-# Categories naming several countries ("Amerika", "Schweiz und Liechtenstein", "Diverses") map to nothing.
 CATEGORY_REGIONS = {
     "bordeaux": ("Bordeaux", "France"),
     "burgund": ("Burgundy", "France"),
@@ -50,7 +48,6 @@ def title_names_champagne(title):
 
 
 def category_regions(tree):
-    """Map every article category id to the region/country of its top-level category."""
     regions = {}
 
     def walk(node, value):
@@ -305,8 +302,6 @@ class SteinfelsClient:
                 auction_catalog_id=auction_catalog_id
             )
 
-            # Always send these keys: the upsert only updates fields present in the
-            # item, so a stale value from an older parser would otherwise survive.
             lot_item['region'] = None
             lot_item['sub_region'] = None
             lot_item['country'] = None
@@ -376,8 +371,6 @@ class SteinfelsClient:
             if site_country:
                 lot_item['country'] = site_country
             if not site_region and title_names_champagne(parse_result['title']):
-                # "Champagne / Schaumweine" also holds Prosecco, Cava...; only titles
-                # that start with CHAMPAGNE name the region.
                 lot_item['region'] = 'Champagne'
                 lot_item['country'] = 'France'
 

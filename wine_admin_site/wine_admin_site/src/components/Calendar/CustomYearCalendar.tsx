@@ -53,7 +53,6 @@ const CustomYearSelector: React.FC<CustomYearSelectorProps> = ({
 }) => {
   const [selectedYears, setSelectedYears] = useState<Set<string>>(new Set(selected));
   
-  // Compute years synchronously to avoid hydration mismatch and empty initial render
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: currentYear - 1900 + 1 }, (_, i) => (1900 + i).toString());
 

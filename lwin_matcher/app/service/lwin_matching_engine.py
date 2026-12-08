@@ -53,7 +53,6 @@ class LwinMatcherEngine:
             with open(index_path, "wb") as f:
                 pickle.dump(self.retriever, f)
 
-    # -------------- Public Interface ----------------
     def match(self, lwinMatchingParams: LwinMatchingParams, limit=50, topk=5):
         query_cleaned = self._clean_title(lwinMatchingParams.wine_name)
         lwinMatchingParams.wine_name = query_cleaned
@@ -73,7 +72,6 @@ class LwinMatcherEngine:
 
         match_result = self._classify(filtered_matches)
 
-        # exact_match: return only top-1; multi_match: return all candidates; not_match: return empty
         if match_result == MatchResult.EXACT_MATCH:
             output_matches = filtered_matches[:1]
         elif match_result == MatchResult.NOT_MATCH:
@@ -195,10 +193,6 @@ class LwinMatcherEngine:
                 MissProducerShouldNotMatchRule() & \
                 BordeauxRule() & \
                 BurgundyRule()
-                # (WineCategoryShouldExistInNameRule() or \
-                # SiteShouldExistInNameRule())
-        # else:
-            # rule &= FuzzyScoreShouldAboveThresholdRule()
 
         ctx = MatchingContext(row=row, params=params)
         if not rule.is_satisfied_by(ctx):
@@ -220,21 +214,15 @@ class LwinMatcherEngine:
 
         return MatchResult.MULTI_MATCH
 
-    # -------------- 清洗预处理逻辑 ----------------
     def _clean_title(self, title: str) -> str:
         if not title or not isinstance(title, str):
             return ''
-        # Normalise unicode and strip accents
         norm = unicodedata.normalize('NFKD', title)
         norm = ''.join(ch for ch in norm if not unicodedata.combining(ch))
         title = norm
-        # Remove trailing parenthesised text
         title = re.sub(r'\s*\(.*?\)\s*$', '', title)
-        # Remove standalone 4‑digit vintages
         title = re.sub(r'\b\d{4}\b', '', title)
-        # Lowercase for uniformity
         title = title.lower()
-        # Expand common abbreviations
         abbreviations = {
             'st.': 'saint', 
             'st ': 'saint ', 
@@ -248,18 +236,14 @@ class LwinMatcherEngine:
 
         for abbr, full in abbreviations.items():
             title = title.replace(abbr, full)
-        # Remove common noise words (quality descriptors, packaging, etc.)
         noise_terms = [
             'nv', 'abv', 'bt', 'bts', 'btl', 'bottle', 'bottles', 'magnum', 'magnums', 'balthazar',
             'fine', 'reserve', 'brut', 'extra brut', 'extra-dry', 'sec', 'demi-sec', 'vintage', 'millésime',
             'millesime', 'cuvee', 'assemblage', 'merlot',
         ]
-        # Remove any occurrences of noise terms as whole words
         for term in noise_terms:
             title = re.sub(r'\b' + re.escape(term) + r'\b', ' ', title)
-        # Replace non‑alphanumeric characters with spaces
         title = re.sub(r'[^\w\s]', ' ', title)
-        # Collapse multiple whitespace
 
         title = re.sub(r'\s+', ' ', title)
         return title.strip()

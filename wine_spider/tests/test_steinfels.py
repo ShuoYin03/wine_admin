@@ -310,7 +310,6 @@ class TestSteinfelsSoldDate(unittest.TestCase):
 
 
 class TestSteinfelsAuctionAPI(unittest.TestCase):
-    """Verify the Steinfels auction list API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -354,18 +353,15 @@ class TestSteinfelsAuctionAPI(unittest.TestCase):
 
 
 class TestSteinfelsLotsAPI(unittest.TestCase):
-    """Verify the Steinfels lots API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
         cls.client = SteinfelsClient()
 
-        # Fetch the first available catalog_id from the auction API
         r = requests.get(AUCTION_API_URL, headers=HEADERS, timeout=15)
         r.raise_for_status()
         auctions, catalog_ids = cls.client.parse_auction_api_response(r.json())
 
-        # Use the most recent past auction's catalog_id
         cls.catalog_id = catalog_ids[0]
         cls.auction_url = cls.client.get_lot_api_url(cls.catalog_id, page=1)
 
@@ -435,13 +431,11 @@ if __name__ == "__main__":
 
 
 def test_lot_page_url_has_no_listing_query():
-    # The page with the listing's $page/$goto query never leaves "Loading..." in a browser.
     from wine_spider.services.steinfels_client import SteinfelsClient
     assert SteinfelsClient().get_lot_page_url("81649", "625") == "https://auktionen.steinfelsweine.ch/en-us/auctions/lots/81649"
 
 
 def test_region_and_country_come_from_top_level_category():
-    # Lot 66975 (catalogue 443) has articleCategoryId 3707, shown on the page as "Burgund".
     from wine_spider.services.steinfels_client import category_regions
     tree = {"children": [
         {"id": 3707, "displayName": "Burgund", "children": [{"id": 9001, "displayName": "LEROY", "children": None}]},

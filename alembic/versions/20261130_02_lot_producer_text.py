@@ -1,14 +1,3 @@
-"""lot_items.lot_producer: varchar(100) -> text
-
-Revision ID: 20261130_02
-Revises: 20261130_01
-Create Date: 2026-11-30 00:00:00.000000
-
-Real producer names run past 100 characters ("Vereinigte Hospitien Trier Serriger
-Schloss Saarfelser Vogelsang Trockenbeerenauslese ..."); the insert failed and the
-lot lost its detail row.
-"""
-
 from __future__ import annotations
 
 import sqlalchemy as sa

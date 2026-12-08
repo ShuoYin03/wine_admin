@@ -2,13 +2,9 @@ import csv
 from datetime import datetime
 
 def filter_december_2025(input_file, output_file):
-    """
-    筛选 CSV 文件中 auction_start_date 在 2025 年 12 月的记录
-    """
     december_2025_rows = []
     header = None
     
-    # 读取 CSV 文件
     with open(input_file, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         header = reader.fieldnames
@@ -16,11 +12,9 @@ def filter_december_2025(input_file, output_file):
         for row in reader:
             auction_start_date = row.get('auction_start_date', '')
             
-            # 检查日期是否为 2025-12-XX 格式
             if auction_start_date.startswith('2025-12'):
                 december_2025_rows.append(row)
     
-    # 写入筛选后的结果
     with open(output_file, 'w', encoding='utf-8', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=header)
         writer.writeheader()

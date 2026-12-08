@@ -35,7 +35,6 @@ class BonhamsClient:
         self.logger = logging.getLogger(__name__)
         self.headers = {
             "accept": "application/json, text/plain, */*",
-            # "accept-encoding": "gzip, deflate, br, zstd",
             "accept-language": "en,zh-CN;q=0.9,zh;q=0.8,it;q=0.7",
             "content-type": "application/json",
             "origin": "https://www.bonhams.com",
@@ -127,8 +126,6 @@ class BonhamsClient:
         for document in documents:
             document = document.get("document")
             department = (document.get("department") or {}).get("name")
-            # "Wine & Whisky" sales also carry furniture, art, handbags...; only these
-            # departments are drink. No department: the old default, kept.
             if department and department not in WINE_DEPARTMENTS:
                 continue
 
@@ -144,20 +141,15 @@ class BonhamsClient:
             lot_item['high_estimate'] = document.get("price").get("estimateHigh")
             lot_item['sold'] = document.get("status") == "SOLD"
             lot_item['sold_date'] = extract_date(document.get("hammerTime").get("datetime"))
-            # document["region"]/["country"] describe where the sale is held ("United Kingdom",
-            # "Asia-Pacific"), not the wine; region/country come from the catalogue text below.
             lot_item['region'] = None
             lot_item['country'] = None
             lot_item['success'] = True
             lot_item['url'] = self.build_lot_url(document)
 
             quantity_parts = parse_lot_quantities(document.get("title"), document.get("catalogDesc"))
-            # The catalogue's closing quantity line is the lot total ("1 magnum & 21 bottles");
-            # titles are often cut short or only give "(12)", so they are the fallback.
             lot_item['volume'], lot_item['unit'] = self.volume_from_parts(
                 quantity_parts, jeroboam_ml=jeroboam_size_ml(document.get("catalogDesc"))
             )
-            # "1 bottle" with "700ml" in the text: the stated size beats the 750ml default
             bottle_size = stated_bottle_size_ml(document.get("catalogDesc"))
             if bottle_size and quantity_parts and all(unit in ("bottle", "bottles") for _, unit in quantity_parts):
                 lot_item['volume'] = bottle_size * lot_item['unit']
@@ -198,7 +190,6 @@ class BonhamsClient:
                 lot_detail_items.append(lot_detail_item)
 
             if not region_list:
-                # no component named a place; the lot title may ("... , Pauillac (6)")
                 region, country = lot_geography(None, [document.get("title")])
                 region_list += [region] if region else []
                 country_list += [country] if country else []
@@ -218,7 +209,6 @@ class BonhamsClient:
         return f"{self.base_url}/auction/{auction_id}/lot/{lot_id}/{slug}/"
 
     def volume_from_parts(self, parts: list, jeroboam_ml: int | None = None) -> tuple:
-        """(total ml, bottle count) from [(count, unit word)], or (None, None) if a unit is unknown."""
         volume = 0
         for count, unit in parts:
             per_unit = jeroboam_ml if jeroboam_ml and unit in JEROBOAM_UNITS else convert_to_volume(unit)

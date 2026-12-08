@@ -27,11 +27,8 @@ from wine_spider.spiders.base_auction_spider import should_skip_existing_auction
 
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
-# comma-separated "saleId#saleNumber" list; when set, only these auctions are crawled
 ONLY_AUCTIONS = {a for a in os.getenv("CHRISTIES_AUCTION_IDS", "").split(",") if a}
 FILTER_RETRY_TIMES = int(os.getenv("CHRISTIES_FILTER_RETRY_TIMES", "6"))
-# Christie's answers HTTP 400 to valid filter requests for stretches of time; the same
-# request succeeds later, so each retry waits longer: 30s, 60s, ... capped at 10 minutes
 FILTER_RETRY_BASE_DELAY = float(os.getenv("CHRISTIES_FILTER_RETRY_BASE_DELAY", "30"))
 
 
@@ -42,9 +39,6 @@ WINE_CATEGORY = "Wine, Spirits & Cigars"
 
 
 def wine_category_filter(filter_groups):
-    """(filter id to list only wine lots or None, whether the sale has an Item Category group).
-
-    The filter id is returned only when the sale also has non-wine categories."""
     for group in filter_groups or []:
         if group.get("title_txt") != "Item Category":
             continue
@@ -57,8 +51,6 @@ def wine_category_filter(filter_groups):
 
 
 def lot_closing_date(lot):
-    # Older sales (e.g. 21278, May 2007) have end_date null in the API; the lot page's
-    # "Closed: 3 May 2007" is the lot's start_date there.
     value = lot.get("end_date") or lot.get("start_date")
     return datetime.fromisoformat(value.replace("Z", "+00:00")).date() if value else None
 
@@ -84,8 +76,6 @@ def looks_like_wine_lot(lot):
 
 
 def parse_lot_volume(lot):
-    # Online-only sales put the appellation in title_secondary_txt and the
-    # "6 magnums per lot" line only in description_txt.
     try:
         return parse_qty_and_unit_from_secondary_title(lot.get("title_secondary_txt") or "")
     except Exception:
@@ -97,7 +87,6 @@ def parse_lot_volume(lot):
 
 
 def lot_page_url(api_url, lot_url):
-    """The lot's own page; the API gives it relative on onlineonly, with a ?ldp_breadcrumb query."""
     if not lot_url:
         return None
     return urljoin(api_url, lot_url).split("?", 1)[0]
@@ -113,7 +102,6 @@ class ChristiesSpider(scrapy.Spider):
     custom_settings = {
         "ROBOTSTXT_OBEY": False,
         "LOG_FILE": build_spider_log_file("christies.log"),
-        # "JOBDIR": "wine_spider/crawl_state/christies",
     }
 
     def __init__(self, *args, **kwargs):
@@ -122,8 +110,6 @@ class ChristiesSpider(scrapy.Spider):
         self.lot_information_finder = LotInformationFinder()
 
     def start_requests(self):
-        # each results page lists wine sales from that month to the end of its year;
-        # Scrapy's duplicate filter drops sales seen on an earlier month's page
         for year in range(2007, datetime.now().year + 1):
             for month in range(1, 13):
                 yield scrapy.Request(
@@ -217,7 +203,6 @@ class ChristiesSpider(scrapy.Spider):
             self.logger.info(f"Skipping Christie's auction {auction_id}: no lot in the Wine, Spirits & Cigars category")
             return
         if wine_filter:
-            # Sale mixes wine with other categories: list only its wine lots.
             basic_url = (
                 self.client.saved_lots_query("refinecoa", sale_id, sale_number, filterids=wine_filter)
                 if saved else self.client.lots_query("refinecoa", sale_id, filterids=wine_filter)
@@ -296,7 +281,6 @@ class ChristiesSpider(scrapy.Spider):
                 unit = None
                 success = False
             if response.meta.get("check_lot_is_wine") and not looks_like_wine_lot(lot):
-                # Sale has no Item Category filter (e.g. The Sunday Sale): furniture, paintings, watches...
                 self.logger.info(f"Skipping Christie's lot {lot_item['external_id']}: not a wine or spirits lot")
                 continue
             lot_item["volume"] = volume
@@ -471,13 +455,11 @@ class ChristiesSpider(scrapy.Spider):
 
     def add_data(self, filter, lot_item, lot_detail_info):
         type = filter.split("{")[0]
-        # filter ids are URL-encoded: "CoaArtists{Ch%c3%a2teau+d%27Yquem}"
         data = unquote_plus(filter.split("{")[1].split("}")[0])
         field = map_filter_to_field(type)
         if field == "lot_producer":
             lot_detail_info[field].append(data)
         elif field == "region":
-            # the "Origin" filter mixes countries and regions: "France", "Bordeaux", "Burgundy"
             country = country_name(data)
             if country:
                 lot_item["country"] = country

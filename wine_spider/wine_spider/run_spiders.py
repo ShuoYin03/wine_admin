@@ -31,7 +31,6 @@ SPIDER_REGISTRY: dict[str, type] = {
 	"wineauctioneer": WineAuctioneerSpider,
 }
 
-# Spiders that use scrapy-playwright and require AsyncCrawlerProcess
 PLAYWRIGHT_SPIDERS: frozenset[str] = frozenset({"sothebys", "zachys", "tajan", "wineauctioneer"})
 
 HOUSE_ALIASES: dict[str, str] = {
@@ -134,8 +133,6 @@ def main() -> int:
 	include_values: list[str] = args.houses or []
 	exclude_values: list[str] = args.skip or []
 
-	# When invoked via `npm run spider --houses=val` (without --),
-	# npm injects npm_config_houses=val as an env var into the child process.
 	if not include_values:
 		env_val = os.environ.get("npm_config_houses", "").strip()
 		if env_val:

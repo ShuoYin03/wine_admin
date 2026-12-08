@@ -357,7 +357,7 @@ class MissingAuctionFilteringTests(unittest.TestCase):
     def test_baghera_backfill_auction_ids_skips_non_target_auction(self):
         spider = BagheraSpider.__new__(BagheraSpider)
         spider.baghera_client = BagheraClient()
-        spider.backfill_auction_ids = {"baghera_999"}  # ids are catalogue-based; this page is voir/177
+        spider.backfill_auction_ids = {"baghera_999"}
         spider.check_auction_exists = Mock()
         html = """
         <ul class="infos text-uppercase">
@@ -566,7 +566,7 @@ class MissingAuctionFilteringTests(unittest.TestCase):
             auction_request.headers["referer"].decode(),
             "https://wineauctioneer.com/wine-auctions",
         )
-        self.assertTrue(auction_request.meta["curl_cffi"])  # default transport (no browser)
+        self.assertTrue(auction_request.meta["curl_cffi"])
         self.assertEqual(auction_request.headers["sec-fetch-site"].decode(), "same-origin")
         self.assertEqual(auction_request.headers["sec-fetch-mode"].decode(), "navigate")
 

@@ -112,8 +112,6 @@ class LotPipeline(BaseStoragePipeline):
         self._pending_details = defaultdict(list)
 
     def _insert_lot_detail(self, data):
-        # A lot can hold several wines, so details are appended, never upserted by lot_id
-        # (that kept only the last wine). The lot's old rows are deleted when the lot is written.
         lot_items_client.bulk_insert([data])
 
     def _flush_pending_details(self, lot_id):

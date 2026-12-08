@@ -36,7 +36,6 @@ BASE_URL = os.getenv("BASE_URL")
 environmentHelper = EnvironmentHelper()
 
 def is_wine_or_spirits_lot(item):
-    # Mixed sales (e.g. collections) also list posters, jewelry, watches...
     return any(d in ("Wine", "Spirits") for d in (item.get("departments") or []))
 
 
@@ -51,7 +50,6 @@ class SothebysSpider(scrapy.Spider):
 
     custom_settings = {
         "LOG_FILE": build_spider_log_file("sothebys.log"),
-        # "JOBDIR": "wine_spider/crawl_state/sothebys",
         "SOTHEBYS_STATE_PATH": "wine_spider/login_state/sothebys_cookies.json",
         "SOTHEBYS_STATE_EXPIRE_DAYS" : 10,
         "SOTHEBYS_LOGIN_SCRIPT": "wine_spider/helpers/sothebys/login.py",
@@ -447,7 +445,6 @@ class SothebysSpider(scrapy.Spider):
     def lot_url(self, item, source_lot_id):
         if item.get('slug'):
             return f"{self.base_url}{item['slug']}"
-        # Some older auctions have no lot slug in Algolia; the lot page answers at <auction url>/<lot id>.
         auction_url = self.auction_urls().get(item['auctionId'])
         if not auction_url:
             return None

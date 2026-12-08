@@ -9,11 +9,6 @@ NUMBER_WORDS = {
 
 
 def normalize_quantity_text(title: str) -> str:
-    """Rewrite Christie's quantity phrasings into "<qty> <size><unit> ..." form.
-
-    "Six 700ml bottles" -> "6 700ml bottles", "4x70 cl" -> "4 70cl",
-    "Above12 bottles" -> "12 bottles", "1x9L salmanazar" -> "1 9l salmanazar".
-    """
     title = title.strip().lower()
     title = re.sub(r"\babove\s*(?=\d)", "", title)
     title = re.sub(
@@ -34,13 +29,11 @@ def parse_qty_and_unit_from_secondary_title(title: str):
     if not qty_match and re.search(r"\bper lot\b", title) and any(
         re.search(rf"\b{re.escape(k)}\b", title) for k in VOLUME_IDENTIFIER
     ):
-        # "magnum per lot": one container, no number written
         title = "1 " + title
         qty_match = re.search(r"\b(\d+)\b", title)
     if not qty_match:
         raise UnknownWineVolumeFormatException(title)
     qty = int(qty_match.group(1))
-    # "1 dozen bottles per lot" means 12 bottles, not 1.
     if re.search(rf"\b{qty}\s+dozen\b", title):
         qty *= 12
 
@@ -77,4 +70,3 @@ def parse_qty_and_unit_from_secondary_title(title: str):
     volume = qty * VOLUME_IDENTIFIER[default_unit]
     return volume, qty
 
-# print(parse_qty_and_unit_from_secondary_title("3 Double-Magnums (300cl) per lot"))

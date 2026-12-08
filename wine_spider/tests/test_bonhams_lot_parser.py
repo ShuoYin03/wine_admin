@@ -179,7 +179,6 @@ def _lot_response(**document):
 
 def test_sale_location_is_not_used_as_wine_region_or_country():
     [(lot_item, _)] = BonhamsClient().parse_lot_api_response(_lot_response())
-    # the sale is in the United Kingdom; the wine is a Champagne
     assert (lot_item["region"], lot_item["country"]) == ("Champagne", "France")
 
 
@@ -262,7 +261,6 @@ def test_parse_lot_quantities_older_catalogue_conventions(title, catalog_desc, e
 
 
 def test_json_looking_catalogue_text_is_parsed_as_html():
-    # parsel takes a bare "<b>1994</b>" vintage heading as JSON and refuses css(); the whole page was lost.
     components = BonhamsLotParser().parse_components(
         "Mixed Chateau Palmer (2 bottles)",
         "<B>Mixed Chateau Palmer</B><I></I><br /><b>1994</b> 1 bottle<br /><b>1992</b> 1 bottle<br /><br />2 bottles",

@@ -51,10 +51,7 @@ class ZachysSpider(BaseAuctionSpider):
         "DOWNLOAD_DELAY": float(os.getenv("ZACHYS_DOWNLOAD_DELAY", "0")),
         "DOWNLOAD_TIMEOUT": 90,
         "AUTOTHROTTLE_ENABLED": False,
-        # "JOBDIR": "wine_spider/crawl_state/zachys",
         "DOWNLOADER_MIDDLEWARES": {
-            # Above RetryMiddleware (550) so a 403/429 reaches this middleware, which closes
-            # the Playwright page, before Scrapy retries it and leaves the page open.
             "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 560,
         },
         
@@ -64,8 +61,6 @@ class ZachysSpider(BaseAuctionSpider):
         "AWS_WAF_RETRY_BASE_DELAY": 30,
         "AWS_WAF_RETRY_MAX_DELAY": 180,
         "AWS_WAF_CLOSE_SPIDER_ON_BLOCK": True,
-        # Playwright reports the first navigation's 202 even after the challenge
-        # passes and the real page loads, so 202 is judged by page content only.
         "AWS_WAF_BLOCK_STATUSES": [403, 429],
         "AWS_WAF_COOKIES_FILE": "wine_spider.login_state.zachys_cookies.json",
         "AWS_WAF_TOKENS_FILE": "wine_spider.login_state.zachys_tokens.json",
@@ -75,8 +70,6 @@ class ZachysSpider(BaseAuctionSpider):
             "zachys": {
                 "viewport": {"width": 1920, "height": 1080},
                 "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
-                # Forcing Sec-Fetch-*/Accept/Connection headers on every request,
-                # including the WAF challenge's own calls, keeps the challenge from passing.
                 "extra_http_headers": {
                     "Accept-Language": "en-US,en;q=0.9",
                 },
@@ -103,7 +96,6 @@ class ZachysSpider(BaseAuctionSpider):
             for auction_id in os.getenv("ZACHYS_AUCTION_IDS", "").split(",")
             if auction_id.strip()
         }
-        # The past-auction list has 5 pages; the crawl stops at the first empty one.
         self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", "20"))
 
         if os.name == 'nt':
@@ -220,8 +212,6 @@ class ZachysSpider(BaseAuctionSpider):
 
     @staticmethod
     def closed_without_hammer(lot):
-        # An ended lot with no "Final Hammer" is unsold: its status reads "Unsold" or "CLOSED!",
-        # and the lot page says "Lot closed - unsold".
         status = lot.select_one("li.item-status span.ended")
         return False if status else None
 
@@ -233,8 +223,6 @@ class ZachysSpider(BaseAuctionSpider):
             return None
     
     def retry_empty_catalog_page(self, response):
-        """A catalog page with neither lots nor an Excel link did not load (the site
-        sometimes answers 202 with an empty page); retry it instead of dropping the auction."""
         retries = response.meta.get("empty_page_retries", 0)
         if retries >= EMPTY_PAGE_MAX_RETRIES:
             self.logger.error(
@@ -502,7 +490,6 @@ class ZachysSpider(BaseAuctionSpider):
 
     @staticmethod
     def lot_page_url(value):
-        # The catalogue spreadsheet's URL column holds only the cell text ("Lot 1001").
         if not isinstance(value, str) or not value.startswith("http"):
             return None
         return value.split("?")[0]

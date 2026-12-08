@@ -1,4 +1,3 @@
-"""Tests for LwinMatchingParams model validation."""
 from __future__ import annotations
 
 import pytest
@@ -40,7 +39,6 @@ class TestLwinMatchingParamsStringFields:
         assert p.lot_producer == ""
 
     def test_wine_name_is_required(self):
-        # wine_name cannot be omitted
         with pytest.raises(Exception):
             LwinMatchingParams()
 
@@ -49,7 +47,6 @@ class TestLwinMatchingParamsStringFields:
         assert p.vintage is None
 
     def test_explicitly_passed_none_becomes_empty_string(self):
-        # The ensure_string validator runs when the field is explicitly set to None
         p = LwinMatchingParams(
             wine_name="Opus One",
             lot_producer=None,

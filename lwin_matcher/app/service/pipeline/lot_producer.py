@@ -5,16 +5,10 @@ import threading
 from typing import Any
 import logging
 
-_SENTINEL = None  # Signals workers to stop
+_SENTINEL = None
 
 
 class LotProducer:
-    """
-    Reads lots from DB in pages and places each lot_item as a work unit onto the
-    work_queue. When exhausted, places one sentinel (None) per worker thread.
-
-    Runs in a single dedicated thread.
-    """
 
     def __init__(
         self,
@@ -38,11 +32,9 @@ class LotProducer:
         self.logger: logging.Logger = logging.getLogger(self.__class__.__name__)
 
     def run(self) -> int:
-        """Produce all lot_items onto the queue. Returns total items produced."""
         total_produced = 0
         offset = self._start_offset
 
-        # Get total count upfront for progress logging
         _, total_lots = self._lots_client.query_lots_with_items_and_auction(
             filters=self._filters,
             auction_house=self._auction_house,
@@ -75,7 +67,6 @@ class LotProducer:
                         self._work_queue.put({
                             "lot_item_id": item["id"],
                             "lot_offset": offset,
-                            # Matching inputs
                             "wine_name": lot.get("lot_name") or "",
                             "lot_producer": item.get("lot_producer") or "",
                             "vintage": item.get("vintage"),
@@ -83,7 +74,6 @@ class LotProducer:
                             "sub_region": lot.get("sub_region"),
                             "country": lot.get("country"),
                             "colour": item.get("colour"),
-                            # Extra context (used by sample CSV export)
                             "lot_external_id": lot.get("external_id"),
                         })
                         total_produced += 1
@@ -101,7 +91,6 @@ class LotProducer:
             self._shutdown_event.set()
 
         finally:
-            # Always send one sentinel per worker so they can exit cleanly
             for _ in range(self._worker_count):
                 self._work_queue.put(_SENTINEL)
             print(f"[Producer] Done. Total items produced: {total_produced}")

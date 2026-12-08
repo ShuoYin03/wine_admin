@@ -205,7 +205,6 @@ def test_zachys_excel_parser_respects_expected_lot_count(monkeypatch):
 
 
 class TestZachysAuctionLandingPage(unittest.TestCase):
-    """Verify the current Zachys auction landing page exposes past catalog links."""
 
     @classmethod
     def setUpClass(cls):
@@ -232,7 +231,6 @@ class TestZachysAuctionLandingPage(unittest.TestCase):
 
 
 class TestZachysCategoryEndpoint(unittest.TestCase):
-    """Verify Zachys lot counts can be read from the current catalog XHR endpoint."""
 
     @classmethod
     def setUpClass(cls):
@@ -327,7 +325,6 @@ def _status_block(status_html):
 
 
 def test_ended_lot_without_hammer_is_unsold():
-    # Catalog 105 lot 63829 lists "CLOSED!" and its page says "Lot closed - unsold".
     assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended">CLOSED!</span>')) is False
     assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended unsold">Unsold</span>')) is False
 
@@ -350,7 +347,6 @@ def test_waf_middleware_sees_responses_before_retry_middleware():
     waf = ZachysSpider.custom_settings["DOWNLOADER_MIDDLEWARES"][
         "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware"
     ]
-    # process_response runs from the highest number down.
     assert waf > retry
 
 

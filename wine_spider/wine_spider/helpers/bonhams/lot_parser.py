@@ -18,7 +18,6 @@ _LOT_DESC_RE = re.compile(r"<div class=\"?LotDesc\"?>.*?</div>", re.IGNORECASE |
 
 
 def unique_lot_descriptions(catalog_desc: str) -> str:
-    """Drop LotDesc blocks that repeat an earlier one; some catalogues print the lot twice."""
     seen = set()
 
     def keep_first(match):
@@ -38,7 +37,6 @@ class BonhamsLotComponent:
     vintage: str | None
     unit_format: str | None
     region: str | None
-    # the catalogue's italic line under the name: appellation or producer ("Pauillac", "Guigal")
     details: str | None = None
 
 
@@ -46,7 +44,6 @@ class BonhamsLotParser:
     _vintage_re = re.compile(r"\b(?:18|19|20)\d{2}\b")
     _volume_bracket_re = re.compile(r"\([^()]*\)")
     _catalog_component_re = re.compile(
-        # "<B>Name</B>(1)<I>..." : the count/format bracket may sit between the bold and italic parts
         r"<B>(?P<title>.*?)</B>\s*(?P<bracket>\([^()<]*\))?\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
         re.IGNORECASE | re.DOTALL,
     )
@@ -159,11 +156,8 @@ class BonhamsLotParser:
             details = match.group("details") or ""
             region_match = self._region_re.search(details)
             region = self._clean_text(region_match.group("region")) if region_match else None
-            # the first line under the name; the rest is condition notes
             first_line = re.split(r"<br\s*/?>", details, flags=re.IGNORECASE)
             italic = next((self._html_text(line) for line in first_line if self._html_text(line)), None)
-            # 2008-2010 US catalogues list every wine in one bold line:
-            # "2004 X, ..., (2 Bottles);2003 Y, ..., (3 Half-Bottles)"
             for part in self._wine_list_separator_re.split(title):
                 if part.strip():
                     components.append((part.strip(), region, italic))
@@ -185,7 +179,6 @@ class BonhamsLotParser:
         ]
 
     def _html_text(self, html: str) -> str:
-        # not parsel: it turns a bare "1994" into a JSON selector even with type="html"
         text = replace_entities(remove_tags(html or "").replace(" ", " "))
         return self._clean_text(text)
 

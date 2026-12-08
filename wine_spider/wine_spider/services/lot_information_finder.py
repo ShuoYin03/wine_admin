@@ -48,10 +48,10 @@ class LotInformationFinder:
         sub_region_scores = self.df[sub_region_column].apply(lambda x: self.fuzzy_score(cleaned_title, x))
         
         self.df['combined_score'] = (
-            wine_sim_scores * 0.3 +   # 30% weight for wine name similarity
-            fuzzy_scores * 0.3 +      # 30% weight for fuzzy match
-            producer_scores * 0.2 +     # 20% weight for producer name match
-            sub_region_scores * 0.2     # 20% weight for sub region match
+            wine_sim_scores * 0.3 +
+            fuzzy_scores * 0.3 +
+            producer_scores * 0.2 +
+            sub_region_scores * 0.2
         )
 
         max_score = self.df['combined_score'].max()

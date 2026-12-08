@@ -1,14 +1,3 @@
-"""index lot_items.lot_id and lots.auction_id
-
-Revision ID: 20261130_01
-Revises: 20260324_01
-Create Date: 2026-11-30 00:00:00.000000
-
-Both columns are foreign keys that spiders filter and delete by on every lot
-(re-crawls delete a lot's items before rewriting them). Without an index each
-lookup scans the whole table (~110 ms on 1.3M lot_items).
-"""
-
 from __future__ import annotations
 
 from alembic import op

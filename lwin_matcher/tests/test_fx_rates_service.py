@@ -1,4 +1,3 @@
-"""Tests for FxRatesService — all HTTP calls are mocked."""
 from __future__ import annotations
 
 import pytest

@@ -1,4 +1,3 @@
-
 from app.service.matching_rules.specification import Specification
 from app.models.lwin_matching_params import LwinMatchingParams
 from app.service.matching_rules.matching_context import MatchingContext
@@ -11,7 +10,6 @@ class ColourShouldMatchRule(Specification):
         row = ctx.row
         params: LwinMatchingParams = ctx.params
 
-        # Temporary fix for float colour values
         if isinstance(params.colour, float):
             return True
         

@@ -24,13 +24,11 @@ HEADERS = {
     )
 }
 
-# November 2024 had a wine auction — reliable test month
 CALENDAR_URL = "https://www.christies.com/en/results/2024/11?category=14"
 from wine_spider.helpers.christies.results_parser import parse_results_cards
 
 
 class TestChristiesCalendarPage(unittest.TestCase):
-    """Verify the Christie's results calendar still streams sale cards in its Next.js payload."""
 
     @classmethod
     def setUpClass(cls):
@@ -53,9 +51,7 @@ class TestChristiesCalendarPage(unittest.TestCase):
 
 
 class TestChristiesAuctionPage(unittest.TestCase):
-    """Verify a Christie's auction page still contains the expected lot filter JSON."""
 
-    # Nov 2024 wine auction — uses window.chrComponents.lots (saved_lots type)
     AUCTION_URL = (
         "https://www.christies.com/en/auction/"
         "finest-and-rarest-wines-featuring-tignanello-s-50th-anniversary-collection"
@@ -95,7 +91,6 @@ class TestChristiesAuctionPage(unittest.TestCase):
     def test_components_has_filters(self):
         if self.components_data is None:
             self.skipTest("chrComponents JSON not parseable")
-        # Depending on the page type, filters are at different paths
         filters = (
             self.components_data.get("lots", {}).get("data", {}).get("filters", {}).get("groups", [])
             or self.components_data.get("data", {}).get("filters", {}).get("groups", [])
@@ -104,9 +99,7 @@ class TestChristiesAuctionPage(unittest.TestCase):
 
 
 class TestChristiesLotsAPI(unittest.TestCase):
-    """Verify the Christie's lots search API is accessible and returns expected structure."""
 
-    # Nov 2024 wine auction: sale_id=30286, sale_number=22688 (www.christies.com / saved_lots type)
     SALE_ID = 30286
     SALE_NUMBER = 22688
 
@@ -378,7 +371,6 @@ if __name__ == "__main__":
 
 
 def test_sold_date_falls_back_to_start_date_when_end_date_is_null():
-    # Sale 21278 lot 515: API end_date null, start_date 2007-05-03; page says "Closed: 3 May 2007".
     from datetime import date
     from wine_spider.spiders.christies import lot_closing_date
     assert lot_closing_date({"start_date": "2007-05-03T00:00Z", "end_date": None}) == date(2007, 5, 3)

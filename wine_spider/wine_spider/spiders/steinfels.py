@@ -15,7 +15,6 @@ class SteinfelsSpider(BaseAuctionSpider):
     custom_settings = BaseAuctionSpider.build_custom_settings(
         "steinfels.log",
         extra={
-            # "JOBDIR": "wine_spider/crawl_state/steinfels",
         },
     )
 

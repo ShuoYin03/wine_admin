@@ -19,7 +19,6 @@ HEADERS = {
 
 
 class TestBagheraArchivePage(unittest.TestCase):
-    """Verify the Baghera archive page structure is still parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -40,17 +39,14 @@ class TestBagheraArchivePage(unittest.TestCase):
 
 
 class TestBagheraAuctionPage(unittest.TestCase):
-    """Verify a Baghera auction page can still be parsed for lots."""
 
     @classmethod
     def setUpClass(cls):
-        # Get the first auction URL from the archive page
         archive = live_html(ARCHIVE_URL, headers=HEADERS, timeout=20)
         links = archive.css("div.col-8 a::attr(href)").getall()
         if not links:
             raise unittest.SkipTest("No auction links found on archive page")
 
-        # Use the first past auction
         first_link = links[0]
         if not first_link.startswith("http"):
             first_link = "https://www.bagherawines.auction" + first_link
@@ -105,7 +101,6 @@ class TestBagheraAuctionPage(unittest.TestCase):
             lot_info = lot_html.css("div.caracteristiques table tbody")
             low = lot_info.css("tr:nth-last-child(2) span.estimation_basse_ori::text").get()
             high = lot_info.css("tr:nth-last-child(1) span.estimation_haute_ori::text").get()
-            # At least one estimate should be present
             self.assertTrue(
                 low is not None or high is not None,
                 "Neither low nor high estimate selector returned a value",
@@ -429,7 +424,6 @@ def test_region_to_country_is_accent_and_case_insensitive():
     assert region_to_country("Piedmont") == "Italy"
     assert region_to_country("Ribera Del Duero") == "Spain"
     assert region_to_country("Cannonau Di Sardegna\xa0") == "Italy"
-    # existing mappings keep their values
     assert region_to_country("Highland") == "United Kingdom"
     assert region_to_country("Speyside") == "Scotland"
     assert region_to_country("Saint Pettersburg") == "Russia"
@@ -463,8 +457,8 @@ def test_pdf_price_separator_variants():
     assert price("6 Romanée-Saint-Vivant 1998 - Domaine de la Romanée-Conti 4 320 CHF") == 4320
     assert price("1 Domaine Jean-Yves Bizot, Échézeaux 2003 3 ’ 904") == 3904
     assert price("6 Domaine de la Romanée-Conti, Romanée-Saint-Vivant 2011 8’400") == 8400
-    assert price("4 Domaine X - 2014 610") == 610          # year is not glued onto the price
-    assert price("7 Penfolds Grange Bin 707 600") == 600   # no currency -> spaces are not separators
+    assert price("4 Domaine X - 2014 610") == 610
+    assert price("7 Penfolds Grange Bin 707 600") == 600
 
 
 def test_pdf_price_ignores_glued_page_footer():
@@ -473,7 +467,7 @@ def test_pdf_price_ignores_glued_page_footer():
     line = "100 Domaine de la Romanée-Conti, Richebourg 1996 48’000Domaine de la Romanée-Conti,  The secret cellar of an European collector 2018 6"
     assert price(line) == 48000
     assert price("176 La Tâche Vertical from 1992 to 1951 72’000Domaine de la Romanée-Conti, page 6") == 72000
-    assert price("12 Six bottles 750ML Bordeaux 1’200") == 1200  # unit "ML" is not a footer
+    assert price("12 Six bottles 750ML Bordeaux 1’200") == 1200
 
 
 def test_unsold_pdf_lines_mark_lot_unsold_without_price():

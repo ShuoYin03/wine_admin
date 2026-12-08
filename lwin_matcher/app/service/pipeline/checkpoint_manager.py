@@ -16,7 +16,6 @@ class CheckpointManager:
         self._path = os.path.join(_CHECKPOINT_DIR, f"matching_{slug}_{kind}.json")
 
     def load(self) -> int:
-        """Return last completed checkpoint id, or -1 if no checkpoint exists."""
         if not os.path.exists(self._path):
             return -1
         with open(self._path, "r", encoding="utf-8") as f:
@@ -24,11 +23,9 @@ class CheckpointManager:
         return int(data.get("last_completed_offset", -1))
 
     def save(self, offset: int) -> None:
-        """Persist the last fully completed checkpoint id."""
         with open(self._path, "w", encoding="utf-8") as f:
             json.dump({"last_completed_offset": offset}, f)
 
     def clear(self) -> None:
-        """Delete the checkpoint file (triggers a full restart on next run)."""
         if os.path.exists(self._path):
             os.remove(self._path)

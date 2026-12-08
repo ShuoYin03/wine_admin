@@ -58,7 +58,6 @@ async def auctions() -> Response:
 
 @auction_query_blueprint.route('/auctions/export', methods=['POST'])
 async def auctions_export() -> Response:
-    """Export filtered auctions to CSV. Accepts same POST body as /auctions."""
     try:
         q = parse_query_payload()
 
@@ -78,7 +77,6 @@ async def auctions_export() -> Response:
 
 @auction_query_blueprint.route('/auction/<auction_id>/lots/export', methods=['GET'])
 async def auction_lots_export(auction_id: str) -> Response:
-    """Export all lots of a single auction to CSV."""
     try:
         results = current_app.lots_client.query_lots_with_items_and_auction(
             filters=[["auction_id", "=", auction_id]]

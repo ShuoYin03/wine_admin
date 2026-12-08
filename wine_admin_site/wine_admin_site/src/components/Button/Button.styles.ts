@@ -1,4 +1,3 @@
-// components/Buttons/Button.styles.ts
 import styled, { css } from 'styled-components';
 import { ButtonMode } from './Button.types';
 

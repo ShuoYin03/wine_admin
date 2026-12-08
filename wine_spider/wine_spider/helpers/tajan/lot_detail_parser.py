@@ -15,7 +15,6 @@ class TajanLotDetailParseResult:
 
 
 class TajanLotDetailParser:
-    """Parse producer and vintage hints from Tajan lot detail descriptions."""
 
     _leading_quantity_re = re.compile(
         r"^\s*(?:\d+|un|une|deux|trois|quatre|cinq|six|douze)\s+"

@@ -1,12 +1,3 @@
-"""Solve Bunny Shield's proof-of-work challenge without a browser.
-
-The challenge page (HTTP 403, "Establishing a secure connection") carries
-``<body data-pow="userkey#challenge#expiry#signature">``. Its JS worker searches for a nonce ``i``
-such that Argon2id(pass=challenge+str(i), salt=userkey, t=2, m=512 KiB, p=1, len=32) has
-``difficulty`` leading zero bits (13 => hex starts with "00" on average 1 in 256 tries), then POSTs
-``<data-pow>#<i>`` in the ``BunnyShield-Challenge-Response`` header to ``/.bunny-shield/verify-pow``,
-which answers with the ``bunny_shield`` cookie. No browser fingerprint is collected.
-"""
 from __future__ import annotations
 
 import re
@@ -25,7 +16,6 @@ def extract_pow(body: bytes | None) -> str | None:
 
 
 def meets_difficulty(digest: bytes, difficulty: int = DEFAULT_DIFFICULTY) -> bool:
-    """Same check as shield-worker.js (hex prefix of zeros + masked next nibble)."""
     hexed = digest.hex()
     zeros = "0" * (difficulty // 8)
     if not hexed.startswith(zeros):
