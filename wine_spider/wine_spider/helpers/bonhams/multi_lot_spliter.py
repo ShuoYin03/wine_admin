@@ -9,15 +9,12 @@ def is_valid_volume_bracket(content: str) -> bool:
     keywords = sorted(VOLUME_IDENTIFIER.keys(), key=lambda k: -len(k))
     unit_pattern = '|'.join(re.escape(k) for k in keywords)
 
-    # 匹配类型 1 x 750ml
     if re.search(rf'\b\d+\s*[x×]\s*\d+(?:[.,]\d+)?\s*({unit_pattern})\b', content, flags=re.IGNORECASE):
         return True
 
-    # 匹配类型 1 x magnum
     if re.search(rf'\b\d+\s*[x×]\s*({unit_pattern})\b', content, flags=re.IGNORECASE):
         return True
 
-    # 匹配类型 6 bottles
     if re.search(rf'\b\d+\s+({unit_pattern})\b', content, flags=re.IGNORECASE):
         return True
 

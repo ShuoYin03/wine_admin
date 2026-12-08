@@ -205,7 +205,6 @@ def test_zachys_excel_parser_respects_expected_lot_count(monkeypatch):
 
 
 class TestZachysAuctionLandingPage(unittest.TestCase):
-    """Verify the current Zachys auction landing page exposes past catalog links."""
 
     @classmethod
     def setUpClass(cls):
@@ -232,7 +231,6 @@ class TestZachysAuctionLandingPage(unittest.TestCase):
 
 
 class TestZachysCategoryEndpoint(unittest.TestCase):
-    """Verify Zachys lot counts can be read from the current catalog XHR endpoint."""
 
     @classmethod
     def setUpClass(cls):
@@ -277,3 +275,102 @@ class TestZachysCategoryEndpoint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_zachys_lot_url_comes_from_catalog_link_not_spreadsheet_text(monkeypatch):
+    spider = ZachysSpider()
+    spider.lot_information_finder = object()
+    lot_url = "https://bid.zachys.com/lot-details/index/catalog/161/lot/105124/Groupe-Duclot-2014"
+    html = f"""
+    <div class="list-cols info-col">
+      <a class="auc-lot-link" href="{lot_url}?url=%2Fauctions%2Fcatalog%2Fid%2F161">Lot #1001</a>
+    </div>
+    """.encode()
+    page_request = Request(
+        "https://bid.zachys.com/auctions/catalog/id/161/x",
+        meta={"auction_id": "zachys_161", "catalog_id": "161"},
+    )
+    page_response = HtmlResponse(page_request.url, body=html, encoding="utf-8", request=page_request)
+    requests_out = asyncio.run(collect_async_items(spider.get_excel_and_info(page_response)))
+    lots = requests_out[0].meta["lots"]
+    assert lots["1001"]["lot_item"]["url"] == lot_url
+
+    monkeypatch.setattr(
+        "wine_spider.spiders.zachys.pd.read_excel",
+        lambda *args, **kwargs: pd.DataFrame(
+            [{"Lot": 1001.0, "Lot Title": "Groupe Duclot 2014", "Size": "750ML", "Lot Details": "",
+              "Qty": 8, "Low Estimate": 4600, "High Estimate": 7000, "Region": "Bordeaux",
+              "Country": "France", "Producer": "Groupe Duclot", "Vintage": "2014", "Class": "Red",
+              "URL": "Lot 1001"}]
+        ),
+    )
+    request = Request(
+        "https://bid.zachys.com/downloads/auction/161/test.xls",
+        meta={"auction_id": "zachys_161", "lots": lots},
+    )
+    items = asyncio.run(collect_async_items(spider.parse_excel(TextResponse(request.url, body=b"", request=request))))
+    lot_items = [item for item in items if isinstance(item, LotItem)]
+    assert lot_items[0]["url"] == lot_url
+
+
+def test_zachys_spreadsheet_text_is_not_stored_as_url():
+    assert ZachysSpider.lot_page_url("Lot 1001") is None
+    assert ZachysSpider.lot_page_url(None) is None
+
+
+def _status_block(status_html):
+    from bs4 import BeautifulSoup
+    html = f'<div class="list-cols info-col"><ul class="price-info"><li id="item-status" class="item-status"><span class="title">Status</span><span class="value">{status_html}</span></li></ul></div>'
+    return BeautifulSoup(html, "html.parser").div
+
+
+def test_ended_lot_without_hammer_is_unsold():
+    assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended">CLOSED!</span>')) is False
+    assert ZachysSpider.closed_without_hammer(_status_block('<span class="ended unsold">Unsold</span>')) is False
+
+
+def test_lot_without_status_stays_unknown():
+    assert ZachysSpider.closed_without_hammer(_status_block('')) is None
+
+
+def test_hong_kong_dollar_symbol():
+    from wine_spider.helpers.price_helper import symbol_to_currency
+    assert symbol_to_currency("HK$") == "HKD"
+    assert symbol_to_currency("$") == "USD"
+
+
+def test_waf_middleware_sees_responses_before_retry_middleware():
+    from scrapy.settings.default_settings import DOWNLOADER_MIDDLEWARES_BASE
+    from wine_spider.spiders.zachys import ZachysSpider
+
+    retry = DOWNLOADER_MIDDLEWARES_BASE["scrapy.downloadermiddlewares.retry.RetryMiddleware"]
+    waf = ZachysSpider.custom_settings["DOWNLOADER_MIDDLEWARES"][
+        "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware"
+    ]
+    assert waf > retry
+
+
+def _empty_catalog_response(meta=None):
+    import scrapy
+
+    request = scrapy.Request(
+        "https://bid.zachys.com/auctions/catalog/id/85/x?items=100&page=1",
+        meta={"auction_id": "zachys_85", "playwright_page": object(), **(meta or {})},
+    )
+    return HtmlResponse(url=request.url, status=202, body=b"<html></html>", request=request)
+
+
+def test_empty_catalog_page_is_retried_without_the_old_page():
+    retry = ZachysSpider().retry_empty_catalog_page(_empty_catalog_response())
+
+    assert retry.meta["empty_page_retries"] == 1
+    assert "playwright_page" not in retry.meta
+    assert retry.meta["auction_id"] == "zachys_85"
+    assert retry.dont_filter is True
+
+
+def test_empty_catalog_page_gives_up_after_max_retries():
+    from wine_spider.spiders.zachys import EMPTY_PAGE_MAX_RETRIES
+
+    response = _empty_catalog_response({"empty_page_retries": EMPTY_PAGE_MAX_RETRIES})
+    assert ZachysSpider().retry_empty_catalog_page(response) is None

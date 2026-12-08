@@ -1,8 +1,3 @@
-"""Unit tests for all matching rule specifications.
-
-All rules are pure logic — no database, no BM25, no external I/O.
-Each test builds a MatchingContext from a plain dict (row) + LwinMatchingParams.
-"""
 from __future__ import annotations
 
 import pandas as pd
@@ -30,8 +25,6 @@ def make_ctx(row: dict, **params_kwargs) -> MatchingContext:
     row_series = pd.Series(row)
     return MatchingContext(row=row_series, params=params)
 
-
-# ─── ColourShouldMatchRule ──────────────────────────────────────────────────
 
 class TestColourShouldMatchRule:
     rule = ColourShouldMatchRule()
@@ -61,20 +54,16 @@ class TestColourShouldMatchRule:
         assert self.rule.is_satisfied_by(ctx) is True
 
     def test_rosé_colour_passes(self):
-        # Non-red/white colours are not filtered
         ctx = make_ctx({"colour": "Red"}, wine_name="x", colour="Rosé")
         assert self.rule.is_satisfied_by(ctx) is True
 
     def test_float_colour_passes(self):
-        # Handles legacy data where colour is a float (NaN)
         params = LwinMatchingParams(wine_name="x")
-        params.colour = 1.0  # bypass validator
+        params.colour = 1.0
         row = pd.Series({"colour": "Red"})
         ctx = MatchingContext(row=row, params=params)
         assert self.rule.is_satisfied_by(ctx) is True
 
-
-# ─── NotAssortmentCaseRule ──────────────────────────────────────────────────
 
 class TestNotAssortmentCaseRule:
     rule = NotAssortmentCaseRule()
@@ -95,8 +84,6 @@ class TestNotAssortmentCaseRule:
         ctx = make_ctx({"display_name": "ASSORTMENT", "wine": ""}, wine_name="x")
         assert self.rule.is_satisfied_by(ctx) is False
 
-
-# ─── MixedLotsShouldNotMatchRule ───────────────────────────────────────────
 
 class TestMixedLotsShouldNotMatchRule:
     rule = MixedLotsShouldNotMatchRule()
@@ -132,8 +119,6 @@ class TestMixedLotsShouldNotMatchRule:
         assert self.rule.is_satisfied_by(ctx) is True
 
 
-# ─── MissProducerShouldNotMatchRule ────────────────────────────────────────
-
 class TestMissProducerShouldNotMatchRule:
     rule = MissProducerShouldNotMatchRule()
 
@@ -154,8 +139,6 @@ class TestMissProducerShouldNotMatchRule:
         assert self.rule.is_satisfied_by(ctx) is False
 
 
-# ─── BordeauxRule ──────────────────────────────────────────────────────────
-
 class TestBordeauxRule:
     rule = BordeauxRule()
 
@@ -168,7 +151,6 @@ class TestBordeauxRule:
         assert self.rule.is_satisfied_by(ctx) is True
 
     def test_bordeaux_producer_matches_wine_name(self):
-        # Producer name ≈ wine name → passes
         ctx = make_ctx(
             {"producer_name": "Chateau Petrus"},
             wine_name="Chateau Petrus",
@@ -193,7 +175,6 @@ class TestBordeauxRule:
         assert self.rule.is_satisfied_by(ctx) is False
 
     def test_bordeaux_close_edit_distance_passes(self):
-        # "Latour" vs "La tour" — edit distance ≤ 2
         ctx = make_ctx(
             {"producer_name": "latour"},
             wine_name="la tour",
@@ -201,8 +182,6 @@ class TestBordeauxRule:
         )
         assert self.rule.is_satisfied_by(ctx) is True
 
-
-# ─── BurgundyRule ──────────────────────────────────────────────────────────
 
 class TestBurgundyRule:
     rule = BurgundyRule()
@@ -246,12 +225,10 @@ class TestBurgundyRule:
         assert self.rule.is_satisfied_by(ctx) is False
 
     def test_burgundy_wrong_producer_with_title_fails(self):
-        # producer_name "leroy" not in wine name, producer_title "maison" not in wine name,
-        # and lot_producer "Domaine Dujac" doesn't match row producer — should fail.
         ctx = make_ctx(
             {
                 "producer_name": "leroy",
-                "producer_title": "maison",  # not in "domaine dujac chambolle musigny"
+                "producer_title": "maison",
                 "sub_region": "",
             },
             wine_name="Domaine Dujac Chambolle Musigny",
@@ -261,8 +238,6 @@ class TestBurgundyRule:
         )
         assert self.rule.is_satisfied_by(ctx) is False
 
-
-# ─── FuzzyScoreShouldAboveThresholdRule ────────────────────────────────────
 
 class TestFuzzyScoreShouldAboveThresholdRule:
     rule = FuzzyScoreShouldAboveThresholdRule()
@@ -295,8 +270,6 @@ class TestFuzzyScoreShouldAboveThresholdRule:
         assert self.rule.is_satisfied_by(ctx) is True
 
 
-# ─── WineCategoryShouldExistInNameRule ─────────────────────────────────────
-
 class TestWineCategoryShouldExistInNameRule:
     rule = WineCategoryShouldExistInNameRule()
 
@@ -312,8 +285,6 @@ class TestWineCategoryShouldExistInNameRule:
         ctx = make_ctx({"wine": "La Tache"}, wine_name="Petrus 2015")
         assert self.rule.is_satisfied_by(ctx) is False
 
-
-# ─── SiteShouldExistInNameRule ─────────────────────────────────────────────
 
 class TestSiteShouldExistInNameRule:
     rule = SiteShouldExistInNameRule()
@@ -331,8 +302,6 @@ class TestSiteShouldExistInNameRule:
         assert self.rule.is_satisfied_by(ctx) is False
 
 
-# ─── Composite Specifications ──────────────────────────────────────────────
-
 class TestCompositeSpecifications:
     def test_and_both_pass(self):
         colour_rule = ColourShouldMatchRule()
@@ -345,12 +314,10 @@ class TestCompositeSpecifications:
         colour_rule = ColourShouldMatchRule()
         miss_rule = MissProducerShouldNotMatchRule()
         combined = colour_rule & miss_rule
-        # colour matches but no producer
         ctx = make_ctx({"colour": "Red"}, wine_name="x", colour="Red", lot_producer="")
         assert combined.is_satisfied_by(ctx) is False
 
     def test_or_one_passes(self):
-        # colour mismatch, but producer present (miss_rule passes)
         colour_rule = ColourShouldMatchRule()
         miss_rule = MissProducerShouldNotMatchRule()
         combined = colour_rule | miss_rule
@@ -360,10 +327,8 @@ class TestCompositeSpecifications:
     def test_not_inverts(self):
         miss_rule = MissProducerShouldNotMatchRule()
         inverted = ~miss_rule
-        # producer present → miss_rule passes → inverted fails
         ctx = make_ctx({}, wine_name="x", lot_producer="Petrus")
         assert inverted.is_satisfied_by(ctx) is False
-        # no producer → miss_rule fails → inverted passes
         ctx2 = make_ctx({}, wine_name="x", lot_producer="")
         assert inverted.is_satisfied_by(ctx2) is True
 

@@ -33,7 +33,6 @@ RESULTS_URL = (
 
 
 class TestSothebysResultsPage(unittest.TestCase):
-    """Verify the Sotheby's results listing page still embeds sale-price UUIDs."""
 
     @classmethod
     def setUpClass(cls):
@@ -90,13 +89,11 @@ class TestSothebysResultsPage(unittest.TestCase):
 
 
 class TestSothebysAuctionGraphQL(unittest.TestCase):
-    """Verify the Sotheby's GraphQL auction API is accessible and returns expected structure."""
 
     @classmethod
     def setUpClass(cls):
         cls.client = SothebysClient()
 
-        # Dynamically get a viking_id from the live listing
         r = requests.get(RESULTS_URL, headers=HEADERS, timeout=20)
         if r.status_code != 200:
             raise unittest.SkipTest(f"Results page returned {r.status_code}")
@@ -117,7 +114,6 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
             raise unittest.SkipTest(f"Asset API returned {asset_r.status_code}")
 
         asset_data = asset_r.json()
-        # Find a wine-related auction
         viking_id = None
         for _, asset in asset_data.items():
             url = asset.get("url", "")
@@ -125,7 +121,6 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
                 viking_id = asset.get("vikingId")
                 break
         if viking_id is None:
-            # Just use the first available
             first_asset = next(iter(asset_data.values()), {})
             viking_id = first_asset.get("vikingId")
 
@@ -206,16 +201,10 @@ class TestSothebysAuctionGraphQL(unittest.TestCase):
 
 
 class TestSothebysAlgoliaAPIStructure(unittest.TestCase):
-    """Verify the SothebysClient.algolia_api() generates a valid request structure.
-
-    NOTE: The Algolia API requires a per-session API key extracted from the
-    Playwright-rendered auction page. This test class only validates the URL and
-    payload structure — it does NOT make a live Algolia request.
-    """
 
     def setUp(self):
         self.client = SothebysClient()
-        self.viking_id = "f882c55f-c300-407d-852e-42ba3963cb98"  # known past auction
+        self.viking_id = "f882c55f-c300-407d-852e-42ba3963cb98"
         self.dummy_key = "dummy_algolia_key"
 
     def test_algolia_api_returns_url_headers_payload(self):
@@ -471,6 +460,18 @@ class TestSothebysAlgoliaFlow(unittest.TestCase):
         self.assertIs(results[1], lot_detail)
         self.assertEqual(results[2].url, "http://localhost:5000/match")
 
+    def test_lot_url_without_slug_uses_auction_url_and_lot_id(self):
+        self.spider.auction_urls()["a-1"] = "https://www.sothebys.com/en/buy/auction/2018/whisky-moutai-online"
+        self.assertEqual(
+            self.spider.lot_url({"auctionId": "a-1", "slug": None}, "00356ea4"),
+            "https://www.sothebys.com/en/buy/auction/2018/whisky-moutai-online/00356ea4",
+        )
+        self.assertEqual(
+            self.spider.lot_url({"auctionId": "a-1", "slug": "/en/buy/auction/2018/x/y"}, "00356ea4"),
+            f"{self.spider.base_url}/en/buy/auction/2018/x/y",
+        )
+        self.assertIsNone(self.spider.lot_url({"auctionId": "other", "slug": None}, "z"))
+
     def test_handle_lwin_response_reads_wrapped_match_payload(self):
         lot = LotItem()
         lot["external_id"] = "auction-1_lot-raw-1"
@@ -524,3 +525,12 @@ class TestSothebysDiscovery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_only_wine_and_spirits_lots_are_kept():
+    from wine_spider.spiders.sothebys import is_wine_or_spirits_lot
+
+    assert is_wine_or_spirits_lot({"departments": ["Wine"]})
+    assert is_wine_or_spirits_lot({"departments": ["Spirits"]})
+    assert not is_wine_or_spirits_lot({"departments": ["Jewelry"]})
+    assert not is_wine_or_spirits_lot({"departments": []})

@@ -12,6 +12,56 @@ import re
 import unicodedata
 
 
+CATEGORY_REGIONS = {
+    "bordeaux": ("Bordeaux", "France"),
+    "burgund": ("Burgundy", "France"),
+    "bourgogne": ("Burgundy", "France"),
+    "rhône": ("Rhone", "France"),
+    "frankreich diverse": (None, "France"),
+    "france": (None, "France"),
+    "italien toskana": ("Tuscany", "Italy"),
+    "italien piemont": ("Piedmont", "Italy"),
+    "italien diverse": (None, "Italy"),
+    "italia": (None, "Italy"),
+    "spanien": (None, "Spain"),
+    "españa": (None, "Spain"),
+    "deutschland": (None, "Germany"),
+    "österreich": (None, "Austria"),
+    "portugal": (None, "Portugal"),
+    "chile": (None, "Chile"),
+    "südafrika": (None, "South Africa"),
+    "argentinien": (None, "Argentina"),
+    "ungarn": (None, "Hungary"),
+}
+
+
+def category_region(name):
+    name = (name or "").strip().lower()
+    for prefix in ("bordeaux", "burgund", "rhône"):
+        if name.startswith(prefix):
+            return CATEGORY_REGIONS[prefix]
+    return CATEGORY_REGIONS.get(name, (None, None))
+
+
+def title_names_champagne(title):
+    return bool(re.match(r"\s*champagne\b", title or "", re.IGNORECASE))
+
+
+def category_regions(tree):
+    regions = {}
+
+    def walk(node, value):
+        for child in node.get("children") or []:
+            regions[child.get("id")] = value
+            walk(child, value)
+
+    for top in (tree or {}).get("children") or []:
+        value = category_region(top.get("displayName"))
+        regions[top.get("id")] = value
+        walk(top, value)
+    return regions
+
+
 SPIRIT_KEYWORDS = (
     "armagnac",
     "bourbon",
@@ -75,7 +125,10 @@ class SteinfelsClient:
         return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots?$page=1&$maxpagesize=20&$sortby=lot_number&$sortdir=asc&cat_id={auction_catalog_id}"
     
     def get_lot_page_url(self, lot_id: str, auction_catalog_id: str) -> str:
-        return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots/{lot_id}?$page=1&$maxpagesize=20&$sortby=lot_number&$sortdir=asc&cat_id={auction_catalog_id}&$goto={lot_id}"
+        return f"https://auktionen.steinfelsweine.ch/en-us/auctions/lots/{lot_id}"
+
+    def get_category_api_url(self, auction_catalog_id: str) -> str:
+        return f"https://auktionen.steinfelsweine.ch/api/article-categories?auc_id=&cat_id={auction_catalog_id}&part_id="
 
     def get_lot_api_url(self, auction_catalog_id: str, page: int = 1) -> str:
         return f"https://auktionen.steinfelsweine.ch/api/lots?cat_id={auction_catalog_id}&my=false&s=&consignments_only=false&%24sortby=lot_number&%24sortdir=asc&%24page={page}&%24maxpagesize=100"
@@ -193,7 +246,7 @@ class SteinfelsClient:
 
         return auctions, auction_catalog_ids
 
-    def parse_lot_api_response(self, response: dict, auction_catalog_id: str, url: str) -> dict:
+    def parse_lot_api_response(self, response: dict, auction_catalog_id: str, url: str, regions: dict | None = None) -> dict:
         lots = []
         try:
             auction = response.get("@related").get("auctions")[0]
@@ -203,6 +256,11 @@ class SteinfelsClient:
             return lots
 
         classification_context = self.build_classification_context(response)
+        part_dates = {
+            part.get("id"): extract_date(part.get("startAt"))
+            for part in response.get("@related", {}).get("parts") or []
+            if part.get("startAt")
+        }
 
         for lot in response.get("items", []):
             parse_result = parse_description(lot.get("description"))
@@ -235,11 +293,18 @@ class SteinfelsClient:
                 else description_high_estimate or lot.get("basePrice")
             )
             lot_item['sold'] = lot.get("state") == "sold"
+            lot_item['sold_date'] = (
+                part_dates.get(lot.get("auctionCatalogPartId")) if lot_item['sold'] else None
+            )
             lot_item['success'] = True
             lot_item['url'] = self.get_lot_page_url(
                 lot_id=lot.get("id"), 
                 auction_catalog_id=auction_catalog_id
             )
+
+            lot_item['region'] = None
+            lot_item['sub_region'] = None
+            lot_item['country'] = None
 
             if parse_result['sub_items']:
                 lot_detail_items = []
@@ -297,6 +362,17 @@ class SteinfelsClient:
                 lot_item['region'] = region
                 lot_item['sub_region'] = sub_region
                 lot_item['country'] = country
+
+            site_region, site_country = (regions or {}).get(lot.get("articleCategoryId"), (None, None))
+            if site_region:
+                if lot_item.get('region') != site_region:
+                    lot_item['sub_region'] = None
+                lot_item['region'] = site_region
+            if site_country:
+                lot_item['country'] = site_country
+            if not site_region and title_names_champagne(parse_result['title']):
+                lot_item['region'] = 'Champagne'
+                lot_item['country'] = 'France'
 
             lots.append((lot_item, lot_detail_items))
 

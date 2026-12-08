@@ -114,7 +114,6 @@ class SampleMatcher:
             text = resp.output_text or "{}"
             try:
                 parsed = json.loads(text)
-                # 只合并 bool 值
                 for k, v in parsed.items():
                     if isinstance(v, bool):
                         results[str(k)] = v
@@ -150,7 +149,6 @@ class SampleMatcher:
                 ],
             }
 
-            # 调 LWIN 匹配（只传 wine_name）
             match_info = await self._lwin_match_direct({"wine_name": lot_name}, lot_item_id)
             lot_entry = {"lot": lot_name, "lot_items": []}
 
@@ -209,7 +207,7 @@ class SampleMatcher:
                             "lot_item": lot_item.get("lot_producer", ""),
                             "lot_type": lot.get("lot_type", ""),
                             "match_result": {
-                                "id": str(lot_item.get("id")),  # 放在 match_result.id
+                                "id": str(lot_item.get("id")),
                                 "matched_name": m.get("display_name", ""),
                                 "matched_producer": m.get("producer_title", None),
                                 "matched_region": m.get("region", ""),

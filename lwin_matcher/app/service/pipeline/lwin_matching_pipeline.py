@@ -92,7 +92,6 @@ class LwinMatchingPipeline:
                 shutdown_event=shutdown_event,
             )
 
-        # --- Launch producer and consumer threads ---
         producer_thread = threading.Thread(
             target=producer.run, name="lwin-producer", daemon=False
         )
@@ -105,7 +104,6 @@ class LwinMatchingPipeline:
             target=_consumer_runner, name="lwin-consumer", daemon=False
         )
 
-        # --- Worker loop (runs inside ThreadPoolExecutor threads) ---
         def _worker_loop() -> None:
             try:
                 while True:
@@ -120,10 +118,8 @@ class LwinMatchingPipeline:
                         print(f"[Worker] Error lot_item_id={lot_item_id}: {e}")
                         result_queue.put({"error": True, "lot_item_id": lot_item_id})
             finally:
-                # Always send sentinel so consumer can count worker exits
                 result_queue.put(None)
 
-        # --- Start everything ---
         producer_thread.start()
         consumer_thread.start()
 
@@ -132,7 +128,7 @@ class LwinMatchingPipeline:
         ) as executor:
             futures = [executor.submit(_worker_loop) for _ in range(cfg.worker_count)]
             for f in futures:
-                f.result()  # Propagates any unexpected worker exception
+                f.result()
 
         producer_thread.join()
         consumer_thread.join()

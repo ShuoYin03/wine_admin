@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 
 load_dotenv()
 EMAIL = os.getenv("EMAIL")
-PASSWORD = "@Qazsedcft123qa"
+PASSWORD = os.getenv("WINEAUCTIONEER_PASSWORD")
 STATE_PATH = os.path.join(PROJECT_ROOT, "wine_spider", "login_state", "wineauctioneer_cookies.json")
 DEFAULT_CHROME_PATHS = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",

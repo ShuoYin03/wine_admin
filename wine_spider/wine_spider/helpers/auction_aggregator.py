@@ -1,17 +1,4 @@
 def compute_auction_sales_stats(lots, lot_items):
-    """
-    Compute aggregated sales statistics for a single auction.
-
-    Args:
-        lots: Iterable of lot dicts with keys: original_currency, low_estimate,
-              high_estimate, sold, end_price, volume, external_id.
-        lot_items: Iterable of lot-detail dicts with key: lot_producer.
-
-    Returns:
-        dict with keys: lots, sold, currency, total_low_estimate,
-        total_high_estimate, total_sales, volume_sold, top_lot,
-        top_lot_price, single_cellar.
-    """
     stats = {
         "lots": 0,
         "sold": 0,

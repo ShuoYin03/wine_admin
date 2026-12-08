@@ -4,11 +4,9 @@ from scrapy import signals
 from scrapy_playwright.page import PageMethod
 
 class AwsWafBypassMiddleware:
-    """Detect AWS WAF challenge pages and back off instead of scraping bad data."""
 
     DEFAULT_CHALLENGE_MARKERS = (
         "challenge-container",
-        "awswaf",
         "aws-waf-token",
         "awsWafCookieDomainList",
         "Request blocked",

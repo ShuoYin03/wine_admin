@@ -1,11 +1,3 @@
-"""Tests for Flask route handlers using the test client.
-
-All database clients and the matching engine are replaced with mocks
-so these tests run without a real database or BM25 index.
-
-Mocks simulate the engine's CURRENT contract: match() returns pure Python
-types (int, float, str, dict) — no numpy scalars, no pd.Timestamp.
-"""
 from __future__ import annotations
 
 import json
@@ -16,7 +8,6 @@ import pytest
 from app.models.match_result import MatchResult
 
 
-# Canonical clean match_item as returned by the engine after our isolation fix
 def _clean_match_item(**overrides) -> dict:
     base = {
         "id": 1,
@@ -29,10 +20,7 @@ def _clean_match_item(**overrides) -> dict:
     return {**base, **overrides}
 
 
-# ── App factory with mocked dependencies ─────────────────────────────────────
-
 def make_test_app():
-    """Create a Flask test app with all DB/engine dependencies mocked."""
     from flask import Flask
     from app.routes.match import match_blueprint
     from app.routes.lwin_query import lwin_query_blueprint
@@ -41,7 +29,6 @@ def make_test_app():
     app.config["TESTING"] = True
     app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
 
-    # Inject mock clients directly onto the app
     app.lwin_matching_engine = MagicMock()
     app.lwin_database_client = MagicMock()
     app.lwin_matching_client = MagicMock()
@@ -64,8 +51,6 @@ def client():
         with app.app_context():
             yield c, app
 
-
-# ── /match route ─────────────────────────────────────────────────────────────
 
 class TestMatchRoute:
     def test_match_returns_200_on_success(self, client):
@@ -145,8 +130,6 @@ class TestMatchRoute:
         assert body["data"]["lwin_11_code"] is None
 
 
-# ── /match_target route ───────────────────────────────────────────────────────
-
 class TestMatchTargetRoute:
     def test_missing_target_name_returns_400(self, client):
         c, app = client
@@ -181,8 +164,6 @@ class TestMatchTargetRoute:
         assert data["match_score"] == pytest.approx(0.87)
         assert data["target_idx"] == 42
 
-
-# ── /lwin_query route ─────────────────────────────────────────────────────────
 
 class TestLwinQueryRoute:
     def test_returns_data_list(self, client):

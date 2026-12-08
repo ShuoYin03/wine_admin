@@ -1,25 +1,8 @@
-﻿"""
-lwin_full_database_matching.py -- CLI entry point for LWIN Matching.
-
-Modes:
-    full    Run the full Producer-Consumer pipeline, optionally filtered to one
-            auction house. Supports checkpoint/resume.
-    sample  Fetch a random sample of lots, run matching, and export results to CSV
-            (useful for quality checks without writing to DB).
-
-Usage examples:
-    python scripts/lwin_full_database_matching.py                          # full, all houses
-    python scripts/lwin_full_database_matching.py --auction-house Zachys   # single house
-    python scripts/lwin_full_database_matching.py --no-resume              # restart from 0
-    python scripts/lwin_full_database_matching.py --mode sample --sample-size 50
-"""
-
 from __future__ import annotations
 
 import os
 import sys
 
-# --- path bootstrap (script lives in lwin_matcher/scripts/) ---
 _here = os.path.abspath(os.path.dirname(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(_here, "..")))
 sys.path.insert(0, os.path.abspath(os.path.join(_here, "..", "..")))
@@ -39,10 +22,6 @@ from app.service.pipeline import (
 from shared.database.lwin_matching_client import LwinMatchingClient
 from shared.database.lots_client import LotsClient
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 def _build_arg_parser():
     parser = argparse.ArgumentParser(description="LWIN database matching")

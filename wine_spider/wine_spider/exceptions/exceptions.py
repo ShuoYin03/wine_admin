@@ -45,7 +45,6 @@ class NoVolumnInfoException(Exception):
         self.message = f"{message}: {title}"
         super().__init__(self.message)
 
-# Christies specific exceptions
 class ChristiesFilterNotFoundException(Exception):
     def __init__(self, filter_name, message="Christies filter not found"):
         self.filter_name = filter_name

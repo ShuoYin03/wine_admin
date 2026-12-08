@@ -11,4 +11,3 @@ def extract_lot_detail_info(text: str, mode: str = "volume") -> Union[List[Tuple
         pattern = re.compile(r'\b(19\d{2}|20\d{2})\b')
         return pattern.findall(text)
     
-# print(extract_lot_detail_info(text, mode="vintage"))

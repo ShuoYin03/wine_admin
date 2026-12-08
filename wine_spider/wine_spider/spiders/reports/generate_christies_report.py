@@ -60,13 +60,7 @@ async def fetch_hits(session, sem, url, sale_id, sales_number):
                             match = re.search(r'Browse lots\s*\((\d+)\)', label)
                         if match:
                             return (int(match.group(1)), sale_id, sales_number)
-                    # else:
-                    #     a = soup.find("a", class_="chr-page-nav__link chr-page-nav__link--active")
-                    #     num = a.split("(")[1].split(")")[0]
-                    #     return (int(num), sale_id, sales_number)
                 except Exception as e:
-                    # print(action_items_raw)
-                    # print(url, "JSON decode error:", e)
                     try:
                         a = soup.find("a", class_="chr-page-nav__link chr-page-nav__link--active")
                         text = a.get_text(strip=True)

@@ -14,7 +14,6 @@ export type BackendResponse<T> = {
     data: T;
 };
 
-/** @deprecated Use BackendResponse<T> */
 export type ApiResponse = {
     status_code: number;
 }

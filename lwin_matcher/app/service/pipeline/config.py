@@ -14,7 +14,6 @@ AUCTION_HOUSES: list[str] = [
     "Steinfels",
 ]
 
-# Canonical wine lot-type filters (dict format, @> operator for ARRAY columns)
 LOT_TYPE_FILTERS: list[dict] = [
     {"field": "lot_type", "op": "@>", "value": "Wine"},
     {"field": "lot_type", "op": "@>", "value": "wine"},
@@ -40,7 +39,6 @@ class PipelineConfig:
     work_queue_maxsize: int = 2000
     resume: bool = True
     only_missing: bool = False
-    # Sample mode (output_csv != None activates sample mode)
     sample_size: int | None = None
     sample_seed: int = 42
     output_csv: str | None = None

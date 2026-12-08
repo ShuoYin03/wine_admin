@@ -6,7 +6,7 @@ from wine_spider.spiders.reports.auction_scraping_report_generator import Auctio
 SEM_LIMIT = 10
 
 HEADERS = {
-    "x-api-version": "1.15"
+    "X-API-Version": "2.3"
 }
 
 

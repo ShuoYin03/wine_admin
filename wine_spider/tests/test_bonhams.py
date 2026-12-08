@@ -12,7 +12,6 @@ API_URL = "https://api01.bonhams.com/search-proxy/multi_search?use_cache=true&en
 
 
 class TestBonhamsAuctionAPI(unittest.TestCase):
-    """Verify the Bonhams auction search API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -63,20 +62,17 @@ class TestBonhamsAuctionAPI(unittest.TestCase):
 
 
 class TestBonhamsLotsAPI(unittest.TestCase):
-    """Verify the Bonhams lots API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
         cls.client = BonhamsClient()
 
-        # Get a real auction_id first
         auction_payload = cls.client.get_auction_search_payload(per_page=5)
         r = requests.post(API_URL, headers=cls.client.headers, json=auction_payload, timeout=20)
         r.raise_for_status()
         auctions = cls.client.parse_auction_api_response(r.json())
         cls.auction_id = auctions[0]["external_id"]
 
-        # Fetch lots for that auction
         lot_payload = cls.client.get_lot_search_payload(cls.auction_id, page=1, per_page=50)
         lots_r = requests.post(API_URL, headers=cls.client.headers, json=lot_payload, timeout=20)
         lots_r.raise_for_status()

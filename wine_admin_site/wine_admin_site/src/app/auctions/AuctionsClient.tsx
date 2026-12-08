@@ -40,12 +40,10 @@ const AuctionContent = ({ initialCount, initialPage, initialPageSize }: Auctions
     const [page, setPage] = useState<number>(initialPage);
     const [page_size, setPageSize] = useState<number>(initialPageSize);
 
-    // Reset to page 1 if filters or ordering change
     useEffect(() => {
         setPage(1);
     }, [filters, orderBy]);
 
-    // Sync state changes to URL for Server Component data fetching
     useEffect(() => {
         const payload = {
             filters: JSON.stringify(filters),

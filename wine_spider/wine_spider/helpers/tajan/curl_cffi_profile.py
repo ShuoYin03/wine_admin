@@ -1,7 +1,10 @@
 import os
 import re
 from dataclasses import dataclass
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, urlsplit
+
+from shared.proxy import get_shared_pool, parse_proxy_entry
+from shared.proxy import split_proxy_entries as _split_entries
 
 
 DEFAULT_TAJAN_CURL_CFFI_IMPERSONATES = (
@@ -32,34 +35,7 @@ class TajanCurlCffiProfile:
 
 
 def parse_tajan_proxy_entry(entry: str) -> dict:
-    entry = (entry or "").strip()
-    if not entry:
-        raise ValueError("Empty Tajan proxy entry")
-
-    if "://" in entry:
-        parsed = urlsplit(entry)
-        if not parsed.hostname or not parsed.port:
-            raise ValueError(f"Invalid Tajan proxy URL: {entry!r}")
-        proxy = {"server": f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"}
-        if parsed.username:
-            proxy["username"] = unquote(parsed.username)
-        if parsed.password:
-            proxy["password"] = unquote(parsed.password)
-        return proxy
-
-    parts = entry.split(":", 3)
-    if len(parts) not in (2, 4):
-        raise ValueError(f"Invalid Tajan proxy entry: {entry!r}")
-
-    host, port = parts[0].strip(), parts[1].strip()
-    if not host or not port:
-        raise ValueError(f"Invalid Tajan proxy host/port: {entry!r}")
-
-    proxy = {"server": f"http://{host}:{port}"}
-    if len(parts) == 4:
-        proxy["username"] = parts[2]
-        proxy["password"] = parts[3]
-    return proxy
+    return parse_proxy_entry(entry).playwright
 
 
 def build_tajan_proxy_contexts(raw_proxies: str | None = None) -> dict:
@@ -70,12 +46,18 @@ def build_tajan_proxy_contexts(raw_proxies: str | None = None) -> dict:
 
 
 def split_proxy_entries(raw_proxies: str | None = None) -> list[str]:
-    raw_proxies = os.getenv("TAJAN_PROXY_URLS", "") if raw_proxies is None else raw_proxies
-    return [
-        entry.strip()
-        for entry in re.split(r"[\s,]+", raw_proxies or "")
-        if entry.strip()
-    ]
+    if raw_proxies is None:
+        raw_proxies = os.getenv("TAJAN_PROXY_URLS", "")
+        if not raw_proxies.strip() and env_flag("TAJAN_USE_SHARED_PROXY_POOL", True):
+            return [proxy.url for proxy in get_shared_pool().proxies]
+    return _split_entries(raw_proxies)
+
+
+def env_flag(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def build_tajan_proxy_urls(raw_proxies: str | None = None) -> list[str]:

@@ -111,14 +111,14 @@ class LotPipeline(BaseStoragePipeline):
         self._processed_lots = set()
         self._pending_details = defaultdict(list)
 
-    def _upsert_lot_detail(self, data):
-        lot_items_client.upsert_by_external_id(data)
+    def _insert_lot_detail(self, data):
+        lot_items_client.bulk_insert([data])
 
     def _flush_pending_details(self, lot_id):
         pending_details = self._pending_details.pop(lot_id, [])
         for pending_detail in pending_details:
             self.safe_upsert(
-                self._upsert_lot_detail,
+                self._insert_lot_detail,
                 pending_detail,
                 f"lot_detail lot_id={lot_id}",
             )
@@ -143,7 +143,7 @@ class LotPipeline(BaseStoragePipeline):
             lot_id = data["lot_id"]
             if lot_id in self._processed_lots:
                 self.safe_upsert(
-                    self._upsert_lot_detail,
+                    self._insert_lot_detail,
                     data,
                     f"lot_detail lot_id={lot_id}",
                 )

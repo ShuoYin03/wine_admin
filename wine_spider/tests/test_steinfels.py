@@ -10,7 +10,7 @@ from wine_spider.helpers.steinfels.description_parser import parse_description
 from wine_spider.services.steinfels_client import SteinfelsClient
 
 AUCTION_API_URL = "https://auktionen.steinfelsweine.ch/api/auctions?archived=true"
-HEADERS = {"x-api-version": "1.15"}
+HEADERS = {"X-API-Version": "2.3"}
 
 
 class RecordingLotInformationFinder:
@@ -287,8 +287,29 @@ class TestSteinfelsLotTypeClassification(unittest.TestCase):
         self.assertEqual(lot_detail_items[0]["lot_producer"], "Alion")
 
 
+class TestSteinfelsSoldDate(unittest.TestCase):
+    def make_response(self):
+        sold = make_lot(1, "<b>Bordeaux</b><br>Wine, 2015<br><b>1 Flasche</b><br>")
+        sold.update({"state": "sold", "auctionCatalogPartId": 501})
+        unsold = make_lot(2, "<b>Bordeaux</b><br>Wine, 2015<br><b>1 Flasche</b><br>")
+        unsold.update({"state": "unsold", "auctionCatalogPartId": 501})
+        response = make_lots_response(sold, unsold)
+        response["@related"]["parts"] = [
+            {"id": 500, "startAt": "2025-01-23T09:00:00+00:00"},
+            {"id": 501, "startAt": "2025-01-24T09:00:00+00:00"},
+        ]
+        return response
+
+    def test_sold_lot_gets_its_session_date(self):
+        results = SteinfelsClient().parse_lot_api_response(self.make_response(), "480", "test")
+        self.assertEqual(str(results[0][0]["sold_date"]), "2025-01-24")
+
+    def test_unsold_lot_has_no_sold_date(self):
+        results = SteinfelsClient().parse_lot_api_response(self.make_response(), "480", "test")
+        self.assertIsNone(results[1][0]["sold_date"])
+
+
 class TestSteinfelsAuctionAPI(unittest.TestCase):
-    """Verify the Steinfels auction list API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
@@ -332,18 +353,15 @@ class TestSteinfelsAuctionAPI(unittest.TestCase):
 
 
 class TestSteinfelsLotsAPI(unittest.TestCase):
-    """Verify the Steinfels lots API is accessible and parseable."""
 
     @classmethod
     def setUpClass(cls):
         cls.client = SteinfelsClient()
 
-        # Fetch the first available catalog_id from the auction API
         r = requests.get(AUCTION_API_URL, headers=HEADERS, timeout=15)
         r.raise_for_status()
         auctions, catalog_ids = cls.client.parse_auction_api_response(r.json())
 
-        # Use the most recent past auction's catalog_id
         cls.catalog_id = catalog_ids[0]
         cls.auction_url = cls.client.get_lot_api_url(cls.catalog_id, page=1)
 
@@ -410,3 +428,44 @@ class TestSteinfelsLotsAPI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_lot_page_url_has_no_listing_query():
+    from wine_spider.services.steinfels_client import SteinfelsClient
+    assert SteinfelsClient().get_lot_page_url("81649", "625") == "https://auktionen.steinfelsweine.ch/en-us/auctions/lots/81649"
+
+
+def test_region_and_country_come_from_top_level_category():
+    from wine_spider.services.steinfels_client import category_regions
+    tree = {"children": [
+        {"id": 3707, "displayName": "Burgund", "children": [{"id": 9001, "displayName": "LEROY", "children": None}]},
+        {"id": 4711, "displayName": "Italien Toskana", "children": None},
+        {"id": 4254, "displayName": "Diverses", "children": None},
+        {"id": 5000, "displayName": "Amerika", "children": None},
+    ]}
+    regions = category_regions(tree)
+    assert regions[3707] == ("Burgundy", "France")
+    assert regions[9001] == ("Burgundy", "France")
+    assert regions[4711] == ("Tuscany", "Italy")
+    assert regions[4254] == (None, None)
+    assert regions[5000] == (None, None)
+
+
+class SteinfelsRegionKeysTest(unittest.TestCase):
+    def test_spirit_lot_sends_empty_region_keys(self):
+        client = SteinfelsClient()
+        response = make_wine_catalog_lots_response(
+            make_lot(11, "<strong>WHISKY Islay Single Malt</strong><BR>1x 70cl<BR>")
+        )
+        lot_item, _ = client.parse_lot_api_response(response, auction_catalog_id="90", url="test")[0]
+        for key in ("region", "sub_region", "country"):
+            self.assertIn(key, lot_item)
+
+    def test_champagne_title_sets_region(self):
+        client = SteinfelsClient()
+        response = make_wine_catalog_lots_response(
+            make_lot(12, "<strong>CHAMPAGNE JACQUESSON Cuvée 730</strong><BR>6 Flaschen<BR>")
+        )
+        lot_item, _ = client.parse_lot_api_response(response, auction_catalog_id="90", url="test")[0]
+        self.assertEqual(lot_item["region"], "Champagne")
+        self.assertEqual(lot_item["country"], "France")

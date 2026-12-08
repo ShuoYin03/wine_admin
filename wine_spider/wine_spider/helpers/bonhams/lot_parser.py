@@ -1,15 +1,33 @@
 from __future__ import annotations
 
 import re
+
 from dataclasses import dataclass
 
 from parsel import Selector
+from w3lib.html import remove_tags, replace_entities
 
 from wine_spider.helpers.bonhams.multi_lot_spliter import split_title_by_valid_brackets
 from wine_spider.helpers.bonhams.volume_parser import (
     extract_all_volume_units,
     parse_all_valid_quantity_volume,
 )
+
+
+_LOT_DESC_RE = re.compile(r"<div class=\"?LotDesc\"?>.*?</div>", re.IGNORECASE | re.DOTALL)
+
+
+def unique_lot_descriptions(catalog_desc: str) -> str:
+    seen = set()
+
+    def keep_first(match):
+        key = re.sub(r"\s+", " ", match.group(0)).strip().lower()
+        if key in seen:
+            return ""
+        seen.add(key)
+        return match.group(0)
+
+    return _LOT_DESC_RE.sub(keep_first, catalog_desc)
 
 
 @dataclass(frozen=True)
@@ -19,15 +37,17 @@ class BonhamsLotComponent:
     vintage: str | None
     unit_format: str | None
     region: str | None
+    details: str | None = None
 
 
 class BonhamsLotParser:
     _vintage_re = re.compile(r"\b(?:18|19|20)\d{2}\b")
     _volume_bracket_re = re.compile(r"\([^()]*\)")
     _catalog_component_re = re.compile(
-        r"<B>(?P<title>.*?)</B>\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
+        r"<B>(?P<title>.*?)</B>\s*(?P<bracket>\([^()<]*\))?\s*<I>(?P<details>.*?)(?=<br\s*/?>\s*<B>|</div>|$)",
         re.IGNORECASE | re.DOTALL,
     )
+    _wine_list_separator_re = re.compile(r"(?<=\))\s*;\s*")
     _region_re = re.compile(r"Region:\s*(?P<region>[^<]+)", re.IGNORECASE)
 
     _country_by_region = {
@@ -68,12 +88,12 @@ class BonhamsLotParser:
         component_sources = self._extract_catalog_components(catalog_desc)
         if not component_sources:
             component_sources = [
-                (component_title, None)
+                (component_title, None, None)
                 for component_title in self._split_title_components(title or "")
             ]
 
         if not component_sources and title:
-            component_sources = [(self._clean_text(title), None)]
+            component_sources = [(self._clean_text(title), None, None)]
 
         return [
             BonhamsLotComponent(
@@ -82,8 +102,9 @@ class BonhamsLotParser:
                 vintage=self.extract_vintage(component_title),
                 unit_format=self.extract_unit_format(component_title),
                 region=region,
+                details=details,
             )
-            for component_title, region in component_sources
+            for component_title, region, details in component_sources
             if component_title
         ]
 
@@ -124,25 +145,29 @@ class BonhamsLotParser:
     def _extract_catalog_components(
         self,
         catalog_desc: str | None,
-    ) -> list[tuple[str, str | None]]:
+    ) -> list[tuple[str, str | None, str | None]]:
         if not catalog_desc:
             return []
 
+        catalog_desc = unique_lot_descriptions(catalog_desc)
         components = []
         for match in self._catalog_component_re.finditer(catalog_desc):
-            title = self._html_text(match.group("title"))
+            title = self._html_text(f"{match.group('title')} {match.group('bracket') or ''}")
             details = match.group("details") or ""
             region_match = self._region_re.search(details)
             region = self._clean_text(region_match.group("region")) if region_match else None
-            if title:
-                components.append((title, region))
+            first_line = re.split(r"<br\s*/?>", details, flags=re.IGNORECASE)
+            italic = next((self._html_text(line) for line in first_line if self._html_text(line)), None)
+            for part in self._wine_list_separator_re.split(title):
+                if part.strip():
+                    components.append((part.strip(), region, italic))
 
         if components:
             return components
 
         selector = Selector(text=catalog_desc)
         return [
-            (self._clean_text(title), None)
+            (self._clean_text(title), None, None)
             for title in selector.css("b::text, B::text").getall()
             if self._clean_text(title)
         ]
@@ -154,7 +179,7 @@ class BonhamsLotParser:
         ]
 
     def _html_text(self, html: str) -> str:
-        text = " ".join(Selector(text=html).css("::text").getall())
+        text = replace_entities(remove_tags(html or "").replace(" ", " "))
         return self._clean_text(text)
 
     def _clean_text(self, text: str | None) -> str:

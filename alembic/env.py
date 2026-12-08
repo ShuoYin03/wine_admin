@@ -37,7 +37,6 @@ def get_database_url() -> str:
 
 config.set_main_option("sqlalchemy.url", get_database_url())
 
-# Importing the model modules above registers tables on Base.metadata.
 target_metadata = Base.metadata
 
 

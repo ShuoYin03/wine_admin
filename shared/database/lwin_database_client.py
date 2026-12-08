@@ -20,7 +20,6 @@ class LwinDatabaseClient(BaseDatabaseClient):
             ]
 
             df = pd.DataFrame(data, dtype=object)
-            # Keep missing values as None instead of NaN
             df = df.where(pd.notnull(df), None)
             return df
 

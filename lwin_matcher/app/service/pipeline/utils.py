@@ -5,12 +5,6 @@ from typing import Any
 
 
 def clean_nan(obj: Any) -> Any:
-    """Recursively replace NaN/Inf Python floats with None.
-
-    The matching engine guarantees all numpy types are converted before
-    returning, so this function only needs to handle pathological float
-    values (inf/nan) that can theoretically arise from score arithmetic.
-    """
     if isinstance(obj, dict):
         return {k: clean_nan(v) for k, v in obj.items()}
     if isinstance(obj, list):

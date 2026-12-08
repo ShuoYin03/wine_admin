@@ -8,14 +8,24 @@ from wine_spider.helpers import (
     find_continent,
     generate_external_id,
     month_to_quarter,
-    extract_date,
     parse_all_valid_quantity_volume,
     parse_unit_format,
     extract_all_volume_units,
     convert_to_volume,
     build_lot_external_id,
     BonhamsLotParser,
+    region_to_country,
 )
+from wine_spider.helpers.bonhams.geography import lot_geography
+from wine_spider.helpers.bonhams.quantity_line import (
+    JEROBOAM_UNITS,
+    jeroboam_size_ml,
+    parse_lot_quantities,
+    stated_bottle_size_ml,
+)
+
+WINE_DEPARTMENTS = frozenset({"Wine", "Whisky", "Wine & Spirits"})
+
 
 class BonhamsClient:
     def __init__(self):
@@ -25,7 +35,6 @@ class BonhamsClient:
         self.logger = logging.getLogger(__name__)
         self.headers = {
             "accept": "application/json, text/plain, */*",
-            # "accept-encoding": "gzip, deflate, br, zstd",
             "accept-language": "en,zh-CN;q=0.9,zh;q=0.8,it;q=0.7",
             "content-type": "application/json",
             "origin": "https://www.bonhams.com",
@@ -116,6 +125,9 @@ class BonhamsClient:
         documents = response['results'][0]['hits']
         for document in documents:
             document = document.get("document")
+            department = (document.get("department") or {}).get("name")
+            if department and department not in WINE_DEPARTMENTS:
+                continue
 
             lot_item = LotItem()
             lot_item['auction_id'] = document.get("auctionId")
@@ -129,18 +141,28 @@ class BonhamsClient:
             lot_item['high_estimate'] = document.get("price").get("estimateHigh")
             lot_item['sold'] = document.get("status") == "SOLD"
             lot_item['sold_date'] = extract_date(document.get("hammerTime").get("datetime"))
-            lot_item['region'] = document.get("region").get("name") if document.get("region") else None
-            lot_item['country'] = document.get("country").get("name") if document.get("country") else None
+            lot_item['region'] = None
+            lot_item['country'] = None
             lot_item['success'] = True
-            lot_item['url'] = None
+            lot_item['url'] = self.build_lot_url(document)
 
-            try:
-                lot_item['volume'], lot_item['unit'] = self.parse_whisky_volume(document.get("title"))
-                if not lot_item['volume'] or not lot_item['unit']:
-                    lot_item['volume'], lot_item['unit'] = self.parse_wine_volume(document.get("title"))
-            except Exception as e:
-                self.logger.error(f"Error parsing volume and unit from title: {e}")
-                lot_item['success'] = False
+            quantity_parts = parse_lot_quantities(document.get("title"), document.get("catalogDesc"))
+            lot_item['volume'], lot_item['unit'] = self.volume_from_parts(
+                quantity_parts, jeroboam_ml=jeroboam_size_ml(document.get("catalogDesc"))
+            )
+            bottle_size = stated_bottle_size_ml(document.get("catalogDesc"))
+            if bottle_size and quantity_parts and all(unit in ("bottle", "bottles") for _, unit in quantity_parts):
+                lot_item['volume'] = bottle_size * lot_item['unit']
+            if not lot_item['volume']:
+                try:
+                    lot_item['volume'], lot_item['unit'] = self.parse_whisky_volume(document.get("title"))
+                    if not lot_item['volume'] or not lot_item['unit']:
+                        lot_item['volume'], lot_item['unit'] = self.parse_wine_volume(document.get("title"))
+                except Exception as e:
+                    self.logger.error(f"Error parsing volume and unit from title: {e}")
+                    lot_item['success'] = False
+            if not lot_item.get('volume'):
+                lot_item['volume'], lot_item['unit'] = None, None
 
             lot_detail_items = []
             region_list = []
@@ -151,18 +173,26 @@ class BonhamsClient:
                 document.get("catalogDesc"),
             )
 
+            unit_words = {unit for _, unit in quantity_parts}
+            single_unit_format = unit_words.pop() if len(unit_words) == 1 else None
             for component in components:
-                region_list.append(component.region) if component.region else None
-                inferred_country = self.lot_parser.infer_country(component.region)
-                country_list.append(inferred_country) if inferred_country else None
+                region, country = lot_geography(component.region, [component.details, component.title])
+                if region and not country:
+                    country = self.lot_parser.infer_country(region)
+                region_list.append(region) if region else None
+                country_list.append(country) if country else None
 
                 lot_detail_item = LotDetailItem()
                 lot_detail_item['lot_id'] = lot_item['external_id']
                 lot_detail_item['lot_producer'] = component.producer
                 lot_detail_item['vintage'] = int(component.vintage) if component.vintage else None
-                lot_detail_item['unit_format'] = component.unit_format
+                lot_detail_item['unit_format'] = component.unit_format or single_unit_format
                 lot_detail_items.append(lot_detail_item)
 
+            if not region_list:
+                region, country = lot_geography(None, [document.get("title")])
+                region_list += [region] if region else []
+                country_list += [country] if country else []
             if region_list:
                 lot_item['region'] = Counter(region_list).most_common(1)[0][0]
             if country_list:
@@ -172,6 +202,21 @@ class BonhamsClient:
 
         return lots
     
+    def build_lot_url(self, document: dict) -> str | None:
+        auction_id, lot_id, slug = document.get("auctionId"), document.get("lotId"), document.get("slug")
+        if not (auction_id and lot_id and slug):
+            return None
+        return f"{self.base_url}/auction/{auction_id}/lot/{lot_id}/{slug}/"
+
+    def volume_from_parts(self, parts: list, jeroboam_ml: int | None = None) -> tuple:
+        volume = 0
+        for count, unit in parts:
+            per_unit = jeroboam_ml if jeroboam_ml and unit in JEROBOAM_UNITS else convert_to_volume(unit)
+            if per_unit is None:
+                return None, None
+            volume += count * per_unit
+        return (volume, sum(count for count, _ in parts)) if parts else (None, None)
+
     def parse_whisky_volume(self, title: str) -> tuple:
         results = parse_all_valid_quantity_volume(title)
         volume = 0

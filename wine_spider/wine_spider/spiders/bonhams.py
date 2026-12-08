@@ -17,7 +17,6 @@ class BonhamsSpider(BaseAuctionSpider):
     custom_settings = BaseAuctionSpider.build_custom_settings(
         "bonhams.log",
         extra={
-            # "JOBDIR": "wine_spider/crawl_state/bonhams",
             "CONCURRENT_REQUESTS": 2,
             "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
             "DOWNLOAD_DELAY": 1.0,

@@ -87,8 +87,6 @@ class LotsClient(BaseDatabaseClient):
             query = session.query(lots)
 
             if auction_house is not None:
-                # Explicit JOIN required for filtering; use contains_eager if we also
-                # need to load the relationship (avoids a duplicate join).
                 query = query.join(LotModel.auction).filter(
                     AuctionModel.auction_house == auction_house
                 )
@@ -112,7 +110,6 @@ class LotsClient(BaseDatabaseClient):
             query = self.apply_sort(query, order_by, table_map)
             query = self.apply_pagination(query, limit, offset)
 
-            # count — inline to support auction_house join
             count = None
             if return_count:
                 count_query = session.query(func.count(LotModel.id))
@@ -125,10 +122,8 @@ class LotsClient(BaseDatabaseClient):
                     count_query = count_query.filter(conditions)
                 count = count_query.scalar()
 
-            # 执行查询
             results = query.all()
 
-            # 转 dict
             data = []
             for lot in results:
                 lot_dict = lot.model_to_dict()

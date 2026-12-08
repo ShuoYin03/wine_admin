@@ -33,6 +33,7 @@ from wine_spider.spiders.reports.generate_zachys_report import (
 
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
+EMPTY_PAGE_MAX_RETRIES = 3
 
 class ZachysSpider(BaseAuctionSpider):
     name = "zachys_spider"
@@ -44,17 +45,14 @@ class ZachysSpider(BaseAuctionSpider):
     custom_settings = {
         "ROBOTSTXT_OBEY": False,
         "LOG_FILE": build_spider_log_file("zachys.log"),
-        "CONCURRENT_REQUESTS": 1,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
-        "DOWNLOAD_DELAY": 5,
+        "CONCURRENT_REQUESTS": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "CONCURRENT_REQUESTS_PER_DOMAIN": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "PLAYWRIGHT_MAX_PAGES_PER_CONTEXT": int(os.getenv("ZACHYS_CONCURRENT_REQUESTS", "8")),
+        "DOWNLOAD_DELAY": float(os.getenv("ZACHYS_DOWNLOAD_DELAY", "0")),
         "DOWNLOAD_TIMEOUT": 90,
-        "AUTOTHROTTLE_ENABLED": True,
-        "AUTOTHROTTLE_START_DELAY": 5,
-        "AUTOTHROTTLE_MAX_DELAY": 60,
-        "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
-        # "JOBDIR": "wine_spider/crawl_state/zachys",
+        "AUTOTHROTTLE_ENABLED": False,
         "DOWNLOADER_MIDDLEWARES": {
-            "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 543,
+            "wine_spider.middlewares.aws_waf_bypass.AwsWafBypassMiddleware": 560,
         },
         
         "AWS_WAF_MAX_RETRIES": 2,
@@ -63,7 +61,7 @@ class ZachysSpider(BaseAuctionSpider):
         "AWS_WAF_RETRY_BASE_DELAY": 30,
         "AWS_WAF_RETRY_MAX_DELAY": 180,
         "AWS_WAF_CLOSE_SPIDER_ON_BLOCK": True,
-        "AWS_WAF_BLOCK_STATUSES": [202, 403, 429],
+        "AWS_WAF_BLOCK_STATUSES": [403, 429],
         "AWS_WAF_COOKIES_FILE": "wine_spider.login_state.zachys_cookies.json",
         "AWS_WAF_TOKENS_FILE": "wine_spider.login_state.zachys_tokens.json",
         "AWS_WAF_ENABLED_SPIDERS": ["zachys_spider"],
@@ -73,16 +71,7 @@ class ZachysSpider(BaseAuctionSpider):
                 "viewport": {"width": 1920, "height": 1080},
                 "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
                 "extra_http_headers": {
-                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
                     "Accept-Language": "en-US,en;q=0.9",
-                    "Accept-Encoding": "gzip, deflate, br",
-                    "Connection": "keep-alive",
-                    "Upgrade-Insecure-Requests": "1",
-                    "Sec-Fetch-Dest": "document",
-                    "Sec-Fetch-Mode": "navigate",
-                    "Sec-Fetch-Site": "none",
-                    "Sec-Fetch-User": "?1",
-                    "Cache-Control": "max-age=0"
                 },
                 "device_scale_factor": 1,
                 "is_mobile": False,
@@ -97,7 +86,17 @@ class ZachysSpider(BaseAuctionSpider):
         self.zachys_client = ZachysClient()
         self.lot_information_finder = LotInformationFinder()
         self.auction_client = AuctionsClient()
-        self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", str(DEFAULT_ZACHYS_REPORT_MAX_PAGES)))
+        self.skip_auction_ids = {
+            auction_id.strip()
+            for auction_id in os.getenv("ZACHYS_SKIP_AUCTION_IDS", "").split(",")
+            if auction_id.strip()
+        }
+        self.only_auction_ids = {
+            auction_id.strip()
+            for auction_id in os.getenv("ZACHYS_AUCTION_IDS", "").split(",")
+            if auction_id.strip()
+        }
+        self.max_pages = int(os.getenv("ZACHYS_SPIDER_MAX_PAGES", "20"))
 
         if os.name == 'nt':
             asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -134,6 +133,10 @@ class ZachysSpider(BaseAuctionSpider):
                     continue
 
                 auction_item = self.build_auction_item(auction_data)
+                if auction_item["external_id"] in self.skip_auction_ids:
+                    continue
+                if self.only_auction_ids and auction_item["external_id"] not in self.only_auction_ids:
+                    continue
                 if self.should_skip_existing_auction(auction_item["external_id"], self.auction_client):
                     continue
                 expected_lot_count = self.parse_expected_lot_count(auction_data)
@@ -208,12 +211,37 @@ class ZachysSpider(BaseAuctionSpider):
             return str(value).split(" ")[0]
 
     @staticmethod
+    def closed_without_hammer(lot):
+        status = lot.select_one("li.item-status span.ended")
+        return False if status else None
+
+    @staticmethod
     def parse_expected_lot_count(auction_data):
         try:
             return int(auction_data.get("total_lots") or 0)
         except (TypeError, ValueError):
             return None
     
+    def retry_empty_catalog_page(self, response):
+        retries = response.meta.get("empty_page_retries", 0)
+        if retries >= EMPTY_PAGE_MAX_RETRIES:
+            self.logger.error(
+                "Zachys catalog page %s still has no lots or Excel link after %s retries",
+                response.url,
+                retries,
+            )
+            return None
+        self.logger.warning(
+            "Zachys catalog page %s has no lots or Excel link (status %s); retry %s/%s",
+            response.url,
+            response.status,
+            retries + 1,
+            EMPTY_PAGE_MAX_RETRIES,
+        )
+        meta = {k: v for k, v in response.meta.items() if k != "playwright_page"}
+        meta["empty_page_retries"] = retries + 1
+        return response.request.replace(meta=meta, dont_filter=True)
+
     async def get_excel_and_info(self, response):
         page = response.meta.get("playwright_page")
         auction_id = response.meta.get("auction_id")
@@ -250,7 +278,9 @@ class ZachysSpider(BaseAuctionSpider):
                     )
                     return
                 else:
-                    self.logger.debug("Excel link not found on the page")
+                    retry = self.retry_empty_catalog_page(response)
+                    if retry is not None:
+                        yield retry
                     return
                 
             for lot in soup.find_all("div", class_="list-cols info-col"):
@@ -270,6 +300,7 @@ class ZachysSpider(BaseAuctionSpider):
 
                 lot_item['auction_id'] = auction_id
                 lot_item['external_id'] = build_lot_external_id(auction_id, lot_id)
+                lot_item['url'] = self.lot_page_url(lot_link.get("href"))
                 currency_el = lot.select_one("span[class^=scur]")
                 currency = currency_el.get_text(strip=True).strip() if currency_el else None
                 lot_item['original_currency'] = symbol_to_currency(currency) if currency else None
@@ -282,6 +313,8 @@ class ZachysSpider(BaseAuctionSpider):
                         if end_price:
                             lot_item['end_price'] = float(remove_commas(end_price))
                             lot_item['sold'] = True
+                if 'sold' not in lot_item:
+                    lot_item['sold'] = self.closed_without_hammer(lot)
 
                 lots[lot_id]['lot_item'] = lot_item
 
@@ -372,7 +405,7 @@ class ZachysSpider(BaseAuctionSpider):
                     wine_class = self.clean_excel_value(row.get("Class"))
 
                     lot_item['lot_name'] = lot_title
-                    lot_item['lot_type'] = "Wine & Spirits"
+                    lot_item['lot_type'] = ["Wine & Spirits"]
                     if size.lower() == "mixed":
                         lot_volume_detail = extract_lot_detail_info(lot_details, mode="volume")
                         lot_item['volume'] = combine_volume(lot_volume_detail)
@@ -400,7 +433,9 @@ class ZachysSpider(BaseAuctionSpider):
                     if not country:
                         lot_item['country'] = region_to_country(region) or producer_to_country(producer)
                     lot_item['success'] = True
-                    lot_item['url'] = self.clean_excel_value(row.get("URL"))
+                    excel_url = self.lot_page_url(self.clean_excel_value(row.get("URL")))
+                    if excel_url or not lot_item.get('url'):
+                        lot_item['url'] = excel_url
 
                     if vintage == "Mixed":
                         lot_vintage_detail = extract_lot_detail_info(lot_details, mode="vintage")
@@ -452,6 +487,12 @@ class ZachysSpider(BaseAuctionSpider):
         finally:
             if page:
                 await page.close()
+
+    @staticmethod
+    def lot_page_url(value):
+        if not isinstance(value, str) or not value.startswith("http"):
+            return None
+        return value.split("?")[0]
 
     @staticmethod
     def build_empty_lot_record():

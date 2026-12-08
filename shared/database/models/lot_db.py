@@ -6,7 +6,7 @@ class LotModel(Base):
     __tablename__ = 'lots'
     id = Column(Integer, primary_key=True)
     external_id = Column(Text, unique=True)
-    auction_id = Column(Text, ForeignKey('auctions.external_id', ondelete="CASCADE"))
+    auction_id = Column(Text, ForeignKey('auctions.external_id', ondelete="CASCADE"), index=True)
     lot_name = Column(Text)
     lot_type = Column(ARRAY(String(100)))
     volume = Column(Float)

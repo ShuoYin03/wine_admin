@@ -35,6 +35,10 @@ TARGET_AUCTION_IDS = {
 BASE_URL = os.getenv("BASE_URL")
 environmentHelper = EnvironmentHelper()
 
+def is_wine_or_spirits_lot(item):
+    return any(d in ("Wine", "Spirits") for d in (item.get("departments") or []))
+
+
 class SothebysSpider(scrapy.Spider):
     name = "sothebys_spider"
     allowed_domains = [
@@ -46,7 +50,6 @@ class SothebysSpider(scrapy.Spider):
 
     custom_settings = {
         "LOG_FILE": build_spider_log_file("sothebys.log"),
-        # "JOBDIR": "wine_spider/crawl_state/sothebys",
         "SOTHEBYS_STATE_PATH": "wine_spider/login_state/sothebys_cookies.json",
         "SOTHEBYS_STATE_EXPIRE_DAYS" : 10,
         "SOTHEBYS_LOGIN_SCRIPT": "wine_spider/helpers/sothebys/login.py",
@@ -96,6 +99,7 @@ class SothebysSpider(scrapy.Spider):
         data = [(asset_data.get("vikingId"), asset_data.get("url")) for _, asset_data in data.items()]
 
         for viking_id, url in data:
+            self.auction_urls()[viking_id] = url
             if TARGET_AUCTION_IDS and viking_id not in TARGET_AUCTION_IDS:
                 self.logger.debug(f"Auction {viking_id} is not in BACKFILL_AUCTION_IDS. Skipping...")
                 continue
@@ -265,6 +269,9 @@ class SothebysSpider(scrapy.Spider):
         for item in data:
             source_lot_id = item['objectID']
             lot_external_id = build_lot_external_id(item['auctionId'], source_lot_id)
+            if not is_wine_or_spirits_lot(item):
+                self.logger.info(f"Skipping Sotheby's lot {lot_external_id}: departments {item.get('departments')} are not Wine or Spirits")
+                continue
             lot = LotItem()
             if not FULL_FETCH and self.check_exists(lot_external_id, "lot"):
                 self.logger.info(f"Lot {lot_external_id} exists, Skipping...")
@@ -284,7 +291,7 @@ class SothebysSpider(scrapy.Spider):
             lot['region'] = item['Region'][0] if 'Region' in item else None
             lot['country'] = item['Country'][0] if 'Country' in item else None
             lot['success'] = True
-            lot['url'] = f"{self.base_url}{item['slug']}"
+            lot['url'] = self.lot_url(item, source_lot_id)
             try:
                 lot['volume'], lot['unit'] = parse_volume_and_unit_from_title(item['title'])
             except (NoPreDefinedVolumeIdentifierException,
@@ -429,6 +436,21 @@ class SothebysSpider(scrapy.Spider):
                 },
                 dont_filter=True
             )
+
+    def auction_urls(self):
+        if not hasattr(self, "_auction_urls"):
+            self._auction_urls = {}
+        return self._auction_urls
+
+    def lot_url(self, item, source_lot_id):
+        if item.get('slug'):
+            return f"{self.base_url}{item['slug']}"
+        auction_url = self.auction_urls().get(item['auctionId'])
+        if not auction_url:
+            return None
+        if auction_url.startswith("/"):
+            auction_url = f"{self.base_url}{auction_url}"
+        return f"{auction_url.rstrip('/')}/{source_lot_id}"
 
     def parse_lot_card_bid_state(self, item):
         bid_state = item.get("bidState") or {}

@@ -55,10 +55,6 @@ class BaseAuctionSpider(scrapy.Spider):
 
     @classmethod
     def build_custom_settings(cls, log_filename: str, extra: dict | None = None) -> dict:
-        """
-        Return a base settings dict. Merge additional auction-house-specific
-        settings with the *extra* argument.
-        """
         settings = {
             "ROBOTSTXT_OBEY": False,
             "LOG_FILE": build_spider_log_file(log_filename),

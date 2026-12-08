@@ -1,10 +1,3 @@
-"""drop value_sold from auction_sales
-
-Revision ID: 20260315_01
-Revises:
-Create Date: 2026-03-15 00:00:00.000000
-"""
-
 from __future__ import annotations
 
 from alembic import op

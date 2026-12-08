@@ -19,6 +19,7 @@ dependencies = [
     "pandas",
     "openpyxl",
     "curl-cffi",
+    "argon2-cffi",
     "pydantic",
     "alembic",
     "bm25s",

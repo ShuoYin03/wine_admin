@@ -7,11 +7,7 @@ from wine_spider.helpers.tajan.lot_detail_parser import TajanLotDetailParser
 from wine_spider.helpers.tajan.progress import TajanProgressTracker
 from wine_spider.items import LotItem
 from wine_spider.spiders import tajan as tajan_spider_module
-from wine_spider.spiders.tajan import (
-    TajanSpider,
-    build_tajan_proxy_contexts,
-    parse_tajan_proxy_entry,
-)
+from wine_spider.spiders.tajan import TajanSpider
 
 from scrapy import Request
 from scrapy.http import HtmlResponse
@@ -273,7 +269,7 @@ def test_spider_keeps_detail_request_when_listing_has_no_vintage():
     assert result is None
 
 
-def test_spider_detail_requests_wait_for_domcontentloaded(caplog):
+def test_spider_requests_lot_details_over_plain_http_from_list_view(caplog):
     spider = TajanSpider.__new__(TajanSpider)
     spider.progress_tracker = TajanProgressTracker()
     spider.progress_tracker.record_discovered_auction(
@@ -285,8 +281,8 @@ def test_spider_detail_requests_wait_for_domcontentloaded(caplog):
     spider.progress_tracker.mark_started("tajan_test-auction")
     spider.parse_lot_from_listing_when_confident = Mock(return_value=None)
     html = """
-    <div class="row lot-container">
-      <div>
+    <div class="lots-container">
+      <div class="row lotListItem">
         <h2 class="lot-title-block">
           <a href="/auction-lot/6-bouteilles-petrus_F3C2380232">275: 6 bouteilles PETRUS</a>
         </h2>
@@ -309,10 +305,8 @@ def test_spider_detail_requests_wait_for_domcontentloaded(caplog):
     [detail_request] = list(spider.parse_auction_page(response))
 
     assert detail_request.meta["allow_offsite"] is True
-    assert detail_request.meta["curl_cffi"] is True
-    assert detail_request.meta["curl_cffi_referer"] == response.url
-    assert detail_request.meta["dont_retry"] is True
     assert "playwright" not in detail_request.meta
+    assert "curl_cffi" not in detail_request.meta
     auction_progress = spider.progress_tracker.auction("tajan_test-auction")
     assert auction_progress.lots_seen == 1
     assert auction_progress.detail_requests == 1
@@ -449,13 +443,11 @@ def test_spider_detail_error_updates_progress_and_falls_back():
     assert auction_progress.pending_detail == 0
 
 
-def test_spider_start_and_auction_requests_wait_for_domcontentloaded_and_catalog_settles():
+def test_spider_start_and_catalog_requests_use_plain_http():
     spider = TajanSpider.__new__(TajanSpider)
 
     [start_request] = list(spider.start_requests())
-    assert start_request.meta["allow_offsite"] is True
-    assert start_request.meta["playwright_context"] == "tajan"
-    assert start_request.meta["playwright_page_goto_kwargs"]["wait_until"] == "domcontentloaded"
+    assert start_request.meta == {"allow_offsite": True}
 
     request = Request(
         url="https://www.tajan.com/en/auction/2531-wines-spirits/",
@@ -466,7 +458,7 @@ def test_spider_start_and_auction_requests_wait_for_domcontentloaded_and_catalog
         request=request,
         body=(
             b"<div class='sale-ctas'>"
-            b"<a href='https://www.tajan.com/v1/auction-catalog/wine-and-spirit'>View lots</a>"
+            b"<a href='https://www.tajan.com/en/v1/auction-catalog/wine-and-spirit/'>View lots</a>"
             b"</div>"
         ),
         encoding="utf-8",
@@ -474,14 +466,10 @@ def test_spider_start_and_auction_requests_wait_for_domcontentloaded_and_catalog
 
     [catalog_request] = list(spider.enter_auction_page(response))
 
-    assert catalog_request.meta["allow_offsite"] is True
-    assert catalog_request.meta["playwright_context"] == "tajan"
-    assert catalog_request.meta["playwright_page_goto_kwargs"] == {
-        "wait_until": "domcontentloaded",
-        "timeout": 30000,
-    }
-    assert len(catalog_request.meta["playwright_page_methods"]) == 1
-    assert catalog_request.meta["auction_id"] == "tajan_test-auction"
+    assert catalog_request.url == (
+        "https://www.tajan.com/v1/auction-catalog/wine-and-spirit?displayNum=180&pageNum=1"
+    )
+    assert catalog_request.meta == {"allow_offsite": True, "auction_id": "tajan_test-auction"}
     assert catalog_request.errback == spider.parse_catalog_error
 
 
@@ -501,7 +489,7 @@ def test_spider_starts_backfill_from_existing_db_auction_url_without_discovery()
     assert request.url == "https://www.tajan.com/en/auction/existing-tajan-auction/"
     assert request.callback == spider.enter_auction_page
     assert request.meta["auction_id"] == "tajan_existing-auction"
-    assert request.meta["playwright"] is True
+    assert "playwright" not in request.meta
     assert request.meta["allow_offsite"] is True
     assert spider.auction_client.get_by_external_id.call_args.args == ("tajan_existing-auction",)
     assert spider.progress_tracker.total_auctions == 1
@@ -525,81 +513,16 @@ def test_spider_uses_discovery_when_backfill_auction_has_no_db_url():
     assert request.callback == spider.parse
 
 
-def test_spider_uses_conservative_tajan_rate_limit_settings():
+def test_spider_uses_plain_http_with_polite_rate_limits():
     settings = TajanSpider.custom_settings
 
-    assert settings["CONCURRENT_REQUESTS"] <= 2
-    assert settings["CONCURRENT_REQUESTS_PER_DOMAIN"] <= 2
-    assert settings["PLAYWRIGHT_MAX_PAGES_PER_CONTEXT"] <= 2
+    assert set(settings["DOWNLOAD_HANDLERS"].values()) == {
+        "scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler"
+    }
+    assert settings["CONCURRENT_REQUESTS_PER_DOMAIN"] <= 32
     assert settings["AUTOTHROTTLE_ENABLED"] is True
     assert 429 in settings["RETRY_HTTP_CODES"]
     assert settings["RETRY_TIMES"] == 3
-
-
-def test_tajan_proxy_entry_accepts_host_port_username_password_format():
-    proxy = parse_tajan_proxy_entry("31.59.20.176:6754:user:pass")
-
-    assert proxy == {
-        "server": "http://31.59.20.176:6754",
-        "username": "user",
-        "password": "pass",
-    }
-
-
-def test_tajan_proxy_contexts_are_created_for_each_proxy_entry():
-    contexts = build_tajan_proxy_contexts(
-        "\n".join(
-            [
-                "31.59.20.176:6754:user:pass",
-                "http://other-user:other-pass@31.56.127.193:7684",
-            ]
-        )
-    )
-
-    assert contexts == {
-        "tajan_proxy_0": {
-            "proxy": {
-                "server": "http://31.59.20.176:6754",
-                "username": "user",
-                "password": "pass",
-            }
-        },
-        "tajan_proxy_1": {
-            "proxy": {
-                "server": "http://31.56.127.193:7684",
-                "username": "other-user",
-                "password": "other-pass",
-            }
-        },
-    }
-
-
-def test_tajan_playwright_meta_uses_one_sticky_proxy_context_by_default(monkeypatch):
-    monkeypatch.delenv("TAJAN_PROXY_ROTATION", raising=False)
-    spider = TajanSpider.__new__(TajanSpider)
-    spider.playwright_context_specs = (
-        ("tajan_proxy_0", {"proxy": {"server": "http://31.59.20.176:6754"}}),
-        ("tajan_proxy_1", {"proxy": {"server": "http://31.56.127.193:7684"}}),
-    )
-    spider._playwright_context_index = 0
-
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_0"
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_0"
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_0"
-
-
-def test_tajan_playwright_meta_can_rotate_proxy_contexts_when_enabled(monkeypatch):
-    monkeypatch.setenv("TAJAN_PROXY_ROTATION", "request")
-    spider = TajanSpider.__new__(TajanSpider)
-    spider.playwright_context_specs = (
-        ("tajan_proxy_0", {"proxy": {"server": "http://31.59.20.176:6754"}}),
-        ("tajan_proxy_1", {"proxy": {"server": "http://31.56.127.193:7684"}}),
-    )
-    spider._playwright_context_index = 0
-
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_0"
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_1"
-    assert spider.playwright_meta()["playwright_context"] == "tajan_proxy_0"
 
 
 def test_spider_skips_catalogue_pdf_when_selecting_tajan_catalog_link():
@@ -705,3 +628,65 @@ def test_spider_retries_empty_catalog_page_before_following_pagination():
     assert retry_request.dont_filter is True
     assert retry_request.meta["catalog_empty_retries"] == 1
     assert retry_request.meta["auction_id"] == "tajan_test-auction"
+
+
+def test_build_catalog_url_drops_language_prefix_and_trailing_slash():
+    spider = TajanSpider.__new__(TajanSpider)
+
+    url = spider.build_catalog_url(
+        "https://www.tajan.com/en/v1/auction-catalog/vente-vins-au-profit-de-rotary_9EUJPV97BM/"
+    )
+
+    assert url == (
+        "https://www.tajan.com/v1/auction-catalog/vente-vins-au-profit-de-rotary_9EUJPV97BM"
+        "?displayNum=180&pageNum=1"
+    )
+
+
+def test_extract_volume_sums_every_format_in_a_mixed_lot():
+    spider = TajanSpider.__new__(TajanSpider)
+
+    assert spider.extract_volume_from_lot_name(
+        "ITALIE 1 Magnum Colsaliz Barbameto 2015 ITALIE 1 Bouteille Platia Vini IGP"
+    ) == (2, "magnum", 2250)
+    assert spider.extract_volume_from_lot_name("6 bouteilles Château LATOUR 2007") == (6, "bottle", 4500)
+    assert spider.extract_volume_from_lot_name("2 double-magnums Petrus") == (2, "double-magnum", 6000)
+    assert spider.extract_volume_from_lot_name("Château Margaux 1990") == (None, None, None)
+
+
+def test_auction_external_id_ignores_the_time_zone_label():
+    spider = TajanSpider.__new__(TajanSpider)
+    title, date = "fine wines & spirits", "Wednesday, June 17, 2026"
+
+    summer = spider.build_auction_external_id(title, date, "2.00 PM CEST")
+    winter = spider.build_auction_external_id(title, date, "2.00 PM CET")
+
+    assert summer == winter == "tajan_fine-wines-spirits-wednesday-june-17-2026-200-pm"
+
+
+def test_auction_url_that_is_a_catalogue_is_reloaded_at_180_lots_per_page():
+    spider = TajanSpider.__new__(TajanSpider)
+    spider.progress_tracker = TajanProgressTracker()
+    request = Request(
+        url="https://www.tajan.com/auction-catalog/Wine-and-Spirit_WLB2Q444YK/",
+        meta={"auction_id": "tajan_test-auction"},
+    )
+    response = HtmlResponse(url=request.url, request=request, body=b"<html></html>", encoding="utf-8")
+
+    [catalog_request] = list(spider.enter_auction_page(response))
+
+    assert catalog_request.url == (
+        "https://www.tajan.com/auction-catalog/Wine-and-Spirit_WLB2Q444YK?displayNum=180&pageNum=1"
+    )
+    assert catalog_request.callback == spider.parse_auction_page
+
+
+def test_extract_volume_uses_the_mixed_lot_header_total():
+    spider = TajanSpider.__new__(TajanSpider)
+
+    assert spider.extract_volume_from_lot_name(
+        "Ensemble de 12 bouteilles 6 bouteilles Château GRAND CORBIN 1974 6 bouteilles Château LES DEUX LIONS"
+    ) == (12, "bottle", 9000)
+    assert spider.extract_volume_from_lot_name(
+        "Ensemble de 3 magnums et 3 bouteilles 3 bouteilles X 2 magnums Y 1 magnum Z"
+    ) == (6, "magnum", 6750)

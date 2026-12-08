@@ -54,7 +54,7 @@ class TestCsvMatchResultConsumer:
 
         result_queue.put(_make_result(1))
         result_queue.put(_make_result(2))
-        result_queue.put(None)  # single sentinel (worker_count=1)
+        result_queue.put(None)
 
         consumer = CsvMatchResultConsumer(
             output_csv=output,
@@ -100,16 +100,14 @@ class TestCsvMatchResultConsumer:
         assert len(rows) == 1
 
     def test_waits_for_all_worker_sentinels(self, tmp_path) -> None:
-        """Consumer must collect both sentinels before writing CSV."""
         output = str(tmp_path / "out.csv")
         result_queue: queue.Queue = queue.Queue()
         shutdown_event = threading.Event()
 
-        # Results and sentinels interleaved across two workers
         result_queue.put(_make_result(1))
-        result_queue.put(None)  # sentinel from worker 1
+        result_queue.put(None)
         result_queue.put(_make_result(2))
-        result_queue.put(None)  # sentinel from worker 2
+        result_queue.put(None)
 
         consumer = CsvMatchResultConsumer(
             output_csv=output,
@@ -131,7 +129,7 @@ class TestCsvMatchResultConsumer:
         result_queue: queue.Queue = queue.Queue()
         shutdown_event = threading.Event()
 
-        result_queue.put(None)  # single sentinel
+        result_queue.put(None)
 
         consumer = CsvMatchResultConsumer(
             output_csv=output,
@@ -169,7 +167,6 @@ class TestCsvMatchResultConsumer:
             assert list(reader.fieldnames or []) == CSV_FIELD_ORDER
 
     def test_lot_name_mapped_from_wine_name(self, tmp_path) -> None:
-        """wine_name passthrough field is written to the lot_name CSV column."""
         output = str(tmp_path / "out.csv")
         result_queue: queue.Queue = queue.Queue()
         shutdown_event = threading.Event()

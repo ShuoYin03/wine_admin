@@ -5,12 +5,12 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 import scrapy
 import dotenv
 import pandas as pd
-from scrapy_playwright.page import PageMethod
 from shared.database.auctions_client import AuctionsClient
 from wine_spider.items import AuctionItem, LotItem
 from wine_spider.spiders.base_auction_spider import BaseAuctionSpider
 from wine_spider.spiders.logging_utils import build_spider_log_file
 from wine_spider.helpers.tajan.progress import TajanProgressTracker
+from wine_spider.helpers.tajan.mixed_lot import component_producer, component_vintage, is_mixed_lot, split_components
 from wine_spider.helpers import (
     generate_external_id,
     extract_month_year_and_format,
@@ -25,52 +25,9 @@ from wine_spider.helpers import (
     TajanLotDetailParser,
 )
 
+
 dotenv.load_dotenv()
 FULL_FETCH = os.getenv("FULL_FETCH")
-
-
-def parse_tajan_proxy_entry(entry: str) -> dict:
-    entry = (entry or "").strip()
-    if not entry:
-        raise ValueError("Empty Tajan proxy entry")
-
-    if "://" in entry:
-        parsed = urlsplit(entry)
-        if not parsed.hostname or not parsed.port:
-            raise ValueError(f"Invalid Tajan proxy URL: {entry!r}")
-        proxy = {"server": f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"}
-        if parsed.username:
-            proxy["username"] = unquote(parsed.username)
-        if parsed.password:
-            proxy["password"] = unquote(parsed.password)
-        return proxy
-
-    parts = entry.split(":", 3)
-    if len(parts) not in (2, 4):
-        raise ValueError(f"Invalid Tajan proxy entry: {entry!r}")
-
-    host, port = parts[0].strip(), parts[1].strip()
-    if not host or not port:
-        raise ValueError(f"Invalid Tajan proxy host/port: {entry!r}")
-
-    proxy = {"server": f"http://{host}:{port}"}
-    if len(parts) == 4:
-        proxy["username"] = parts[2]
-        proxy["password"] = parts[3]
-    return proxy
-
-
-def build_tajan_proxy_contexts(raw_proxies: str | None = None) -> dict:
-    raw_proxies = os.getenv("TAJAN_PROXY_URLS", "") if raw_proxies is None else raw_proxies
-    entries = [
-        entry.strip()
-        for entry in re.split(r"[\s,]+", raw_proxies or "")
-        if entry.strip()
-    ]
-    return {
-        f"tajan_proxy_{index}": {"proxy": parse_tajan_proxy_entry(entry)}
-        for index, entry in enumerate(entries)
-    }
 
 
 class TajanSpider(BaseAuctionSpider):
@@ -84,31 +41,26 @@ class TajanSpider(BaseAuctionSpider):
         "ROBOTSTXT_OBEY": False,
         "LOG_LEVEL": "INFO",
         "LOG_FILE": build_spider_log_file("tajan.log"),
+        "DOWNLOAD_HANDLERS": {
+            "http": "scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler",
+            "https": "scrapy.core.downloader.handlers.http11.HTTP11DownloadHandler",
+        },
         "DOWNLOADER_MIDDLEWARES": {
             "wine_spider.middlewares.request_timing_middleware.RequestTimingMiddleware": 100,
-            "wine_spider.middlewares.playwright_resource_blocker_middleware.PlaywrightResourceBlockerMiddleware": 200,
-            "wine_spider.middlewares.tajan_curl_cffi_middleware.TajanCurlCffiMiddleware": 543,
         },
-        "PLAYWRIGHT_ABORT_REQUEST": "wine_spider.middlewares.playwright_resource_blocker_middleware.should_abort_request",
-        "PLAYWRIGHT_MAX_PAGES_PER_CONTEXT": 2,
-        "CONCURRENT_REQUESTS": 2,
-        "CONCURRENT_REQUESTS_PER_DOMAIN": 2,
-        "DOWNLOAD_DELAY": 1.5,
+        "CONCURRENT_REQUESTS": 32,
+        "CONCURRENT_REQUESTS_PER_DOMAIN": 32,
+        "DOWNLOAD_DELAY": 0,
         "RANDOMIZE_DOWNLOAD_DELAY": True,
         "AUTOTHROTTLE_ENABLED": True,
-        "AUTOTHROTTLE_START_DELAY": 2,
+        "AUTOTHROTTLE_START_DELAY": 0.1,
         "AUTOTHROTTLE_MAX_DELAY": 60,
-        "AUTOTHROTTLE_TARGET_CONCURRENCY": 1.0,
+        "AUTOTHROTTLE_TARGET_CONCURRENCY": 24.0,
         "RETRY_ENABLED": True,
         "RETRY_TIMES": 3,
         "RETRY_HTTP_CODES": [408, 429, 500, 502, 503, 504, 522, 524],
-        "TAJAN_CURL_CFFI_ENABLED": True,
-        "TAJAN_CURL_CFFI_MAX_ATTEMPTS": 3,
-        "TAJAN_CURL_CFFI_TIMEOUT": 45,
-        "TAJAN_CURL_CFFI_IMPERSONATES": ["chrome142", "chrome136", "chrome131", "chrome124"],
         "REQUEST_TIMING_SUCCESS_SAMPLE_RATE": 25,
         "REQUEST_TIMING_SLOW_SECONDS": 30,
-        # "JOBDIR": "wine_spider/crawl_state/tajan",
     }
 
     def __init__(self, *args, **kwargs):
@@ -119,8 +71,6 @@ class TajanSpider(BaseAuctionSpider):
         self.lot_detail_parser = TajanLotDetailParser()
         self.progress_tracker = TajanProgressTracker()
         self.discovered_auction_items = {}
-        self.playwright_context_specs = self.build_playwright_context_specs()
-        self._playwright_context_index = 0
         self.backfill_auction_ids = {
             auction_id.strip()
             for auction_id in os.getenv("BACKFILL_AUCTION_IDS", "").split(",")
@@ -136,7 +86,7 @@ class TajanSpider(BaseAuctionSpider):
         yield scrapy.Request(
             url="https://www.tajan.com/en/past/",
             callback=self.parse,
-            meta=self.playwright_meta(),
+            meta=self.page_meta(),
         )
 
     def start_backfill_requests_from_db(self):
@@ -179,7 +129,7 @@ class TajanSpider(BaseAuctionSpider):
                 url=auction_url,
                 callback=self.enter_auction_page,
                 errback=self.parse_catalog_error,
-                meta=self.playwright_meta({
+                meta=self.page_meta({
                     "auction_id": auction_id,
                 }),
             )
@@ -199,7 +149,7 @@ class TajanSpider(BaseAuctionSpider):
                 raw_time = auction.css("div.event__time.mb-0::text").get()
 
                 auction_item = AuctionItem()
-                auction_item["external_id"] = f"tajan_{generate_external_id(f"{title} {raw_date} {raw_time}")}"
+                auction_item["external_id"] = self.build_auction_external_id(title, raw_date, raw_time)
                 if self.target_auction_ids() and auction_item["external_id"] not in self.target_auction_ids():
                     self.logger.debug(f"Auction {auction_item['external_id']} is not in BACKFILL_AUCTION_IDS. Skipping...")
                     continue
@@ -248,7 +198,7 @@ class TajanSpider(BaseAuctionSpider):
             yield response.follow(
                 next_page, 
                 self.parse,
-                meta=self.playwright_meta()
+                meta=self.page_meta()
             )
             return
 
@@ -264,13 +214,15 @@ class TajanSpider(BaseAuctionSpider):
             self.logger.info(self.progress().auction_progress_log_line())
 
         auction_link = self.select_auction_catalog_link(response)
+        if not auction_link and self.is_catalog_link(response.url) and "displayNum" not in response.url:
+            auction_link = response.url
 
         if auction_link:
             yield response.follow(
                 url=self.build_catalog_url(auction_link),
                 callback=self.parse_auction_page,
                 errback=self.parse_catalog_error,
-                meta=self.catalog_playwright_meta({
+                meta=self.page_meta({
                     "auction_id": auction_id
                 })
             )
@@ -321,7 +273,7 @@ class TajanSpider(BaseAuctionSpider):
         if auction_id:
             progress.mark_started(auction_id)
 
-        lots = response.css("div.row.lot-container > div")
+        lots = response.css("div.lotListItem") or response.css("div.row.lot-container > div")
         current_page = self.extract_page_number(response.url)
         next_page_url = self.extract_next_catalog_page_url(response, current_page)
         has_next_page = bool(next_page_url)
@@ -342,7 +294,7 @@ class TajanSpider(BaseAuctionSpider):
                     url=response.url,
                     callback=self.parse_auction_page,
                     errback=self.parse_catalog_error,
-                    meta=self.catalog_playwright_meta({
+                    meta=self.page_meta({
                         "auction_id": auction_id,
                         "catalog_empty_retries": retry_count + 1,
                     }),
@@ -367,13 +319,10 @@ class TajanSpider(BaseAuctionSpider):
                 url=lot_item["url"],
                 callback=self.parse_lot_detail,
                 errback=self.parse_lot_detail_error,
-                meta=self.curl_cffi_detail_meta(
-                    {
-                        "auction_id": auction_id,
-                        "lot_item": lot_item,
-                    },
-                    referer=response.url,
-                )
+                meta=self.page_meta({
+                    "auction_id": auction_id,
+                    "lot_item": lot_item,
+                }),
             )
 
         if auction_id:
@@ -394,7 +343,7 @@ class TajanSpider(BaseAuctionSpider):
                 url=next_page_url,
                 callback=self.parse_auction_page,
                 errback=self.parse_catalog_error,
-                meta=self.catalog_playwright_meta({
+                meta=self.page_meta({
                     "auction_id": auction_id
                 })
             )
@@ -435,6 +384,7 @@ class TajanSpider(BaseAuctionSpider):
         lot_item["low_estimate"] = low_estimate
         lot_item["high_estimate"] = high_estimate
         lot_item["sold"] = lot_item["end_price"] is not None and lot_item["end_price"] > 0
+        lot_item["sold_date"] = self.auction_start_date(auction_id) if lot_item["sold"] else None
         lot_item["success"] = True
 
         url = lot.css("h2.lot-title-block a::attr(href)").get()
@@ -472,6 +422,9 @@ class TajanSpider(BaseAuctionSpider):
         yield from self.yield_lot_with_detail_items(lot_item, producers, vintages)
 
     def parse_lot_from_listing_when_confident(self, lot_item):
+        name = (lot_item.get("lot_name") or "").rstrip()
+        if name.endswith(("...", "…")) or is_mixed_lot(name):
+            return None
         vintages = extract_years(lot_item["lot_name"])
         if not vintages:
             return None
@@ -544,6 +497,11 @@ class TajanSpider(BaseAuctionSpider):
     def yield_lot_with_detail_items(self, lot_item, producers, vintages):
         yield lot_item
 
+        components = split_components(lot_item.get("lot_name"))
+        if components:
+            producers = [component_producer(component) for component in components]
+            vintages = [component_vintage(component) for component in components]
+
         _, unit_format, _ = self.extract_volume_from_lot_name(lot_item.get("lot_name"))
         unit_formats = [unit_format] if unit_format else []
         lot_detail_items = expand_to_lot_items(producers, vintages, unit_formats, [])
@@ -558,28 +516,40 @@ class TajanSpider(BaseAuctionSpider):
         lot_item["unit"] = unit
         lot_item["volume"] = volume
 
+    _FORMATS = (
+        (r"double[-\s]?magnums?", "double-magnum", 3000),
+        (r"j[ée]roboams?", "jeroboam", 3000),
+        (r"magnums?", "magnum", 1500),
+        (r"demi[-\s]?litres?", "500ml", 500),
+        (r"bouteilles?|btlles?|btles?|btls?|btl|flacons?", "bottle", 750),
+    )
+    _QUANTITY_RE = re.compile(
+        r"\b(\d+)\s*(" + "|".join(f"(?:{pattern})" for pattern, _, _ in _FORMATS) + r")\b",
+        re.IGNORECASE,
+    )
+
+    _QUANTITY_PATTERN = _QUANTITY_RE.pattern
+    _MIXED_LOT_HEADER_RE = re.compile(
+        rf"^\W*(?:ensemble|lot)\s+de\s+({_QUANTITY_PATTERN}(?:\s*(?:et|,|&)\s*{_QUANTITY_PATTERN})*)",
+        re.IGNORECASE,
+    )
+
     def extract_volume_from_lot_name(self, lot_name: str | None) -> tuple[int | None, str | None, int | None]:
-        text = self.clean_text(lot_name).lower()
-        patterns = (
-            (
-                r"\b(?:ensemble\s+de\s+)?(\d+)\s*(?:bouteilles?|btlles?|btles?|btls?|btl)\b",
-                "bottle",
-                750,
-            ),
-            (r"\b(\d+)\s*magnums?\b", "magnum", 1500),
-            (r"\b(\d+)\s*double[-\s]?magnums?\b", "double-magnum", 3000),
-            (r"\b(\d+)\s*j[ée]roboams?\b", "jeroboam", 3000),
-            (r"\b(\d+)\s*demi[-\s]?litres?\b", "500ml", 500),
-            (r"\b(\d+)\s*flacons?\b", "bottle", 750),
-        )
-
-        for pattern, unit_format, volume_per_unit in patterns:
-            match = re.search(pattern, text, flags=re.IGNORECASE)
-            if match:
-                unit = int(match.group(1))
-                return unit, unit_format, unit * volume_per_unit
-
-        return None, None, None
+        text = self.clean_text(lot_name)
+        header = self._MIXED_LOT_HEADER_RE.match(text)
+        if header:
+            text = header.group(1)
+        units, volume, first_format = 0, 0, None
+        for count, word in self._QUANTITY_RE.findall(text):
+            for pattern, unit_format, ml in self._FORMATS:
+                if re.fullmatch(pattern, word, flags=re.IGNORECASE):
+                    units += int(count)
+                    volume += int(count) * ml
+                    first_format = first_format or unit_format
+                    break
+        if not units:
+            return None, None, None
+        return units, first_format, volume
 
     def apply_lwin_geography(self, lot_item, match_text):
         try:
@@ -626,10 +596,11 @@ class TajanSpider(BaseAuctionSpider):
             query["pageNum"] = str(page_num)
         elif "pageNum" not in query:
             query["pageNum"] = "1"
+        path = re.sub(r"^/[a-z]{2}(?=/v1/auction-catalog/)", "", parts.path).rstrip("/")
         return urlunsplit((
             parts.scheme,
             parts.netloc,
-            parts.path,
+            path,
             urlencode(query),
             parts.fragment,
         ))
@@ -684,7 +655,7 @@ class TajanSpider(BaseAuctionSpider):
                 auction_url,
                 self.enter_auction_page,
                 errback=self.parse_catalog_error,
-                meta=self.playwright_meta({
+                meta=self.page_meta({
                     "auction_id": auction_id
                 })
             )
@@ -693,6 +664,10 @@ class TajanSpider(BaseAuctionSpider):
         if not hasattr(self, "progress_tracker"):
             self.progress_tracker = TajanProgressTracker()
         return self.progress_tracker
+
+    def auction_start_date(self, auction_id):
+        found = self.discovered_auctions().get(auction_id)
+        return found[0].get("start_date") if found else None
 
     def discovered_auctions(self):
         if not hasattr(self, "discovered_auction_items"):
@@ -761,62 +736,14 @@ class TajanSpider(BaseAuctionSpider):
     def clean_text(self, text: str | None) -> str:
         return re.sub(r"\s+", " ", text or "").strip()
 
-    def playwright_meta(self, extra: dict | None = None) -> dict:
-        context_name, context_kwargs = self.next_playwright_context_spec()
-        meta = {
-            "allow_offsite": True,
-            "playwright": True,
-            "playwright_context": context_name,
-            "playwright_page_goto_kwargs": {
-                "wait_until": "domcontentloaded",
-                "timeout": 30000,
-            },
-        }
-        if context_kwargs:
-            meta["playwright_context_kwargs"] = context_kwargs
-        if extra:
-            meta.update(extra)
-        return meta
+    _TIME_ZONE_RE = re.compile(r"\s*\b(?:CEST|CET|UTC|GMT|NONE)\b\s*$", re.IGNORECASE)
 
-    def build_playwright_context_specs(self) -> tuple[tuple[str, dict | None], ...]:
-        proxy_contexts = build_tajan_proxy_contexts()
-        if not proxy_contexts:
-            return (("tajan", None),)
-        return tuple(proxy_contexts.items())
+    def build_auction_external_id(self, title: str, raw_date: str | None, raw_time: str | None) -> str:
+        sale_time = self._TIME_ZONE_RE.sub("", self.clean_text(raw_time))
+        return f"tajan_{generate_external_id(f'{title} {raw_date} {sale_time}')}"
 
-    def next_playwright_context_spec(self) -> tuple[str, dict | None]:
-        if hasattr(self, "playwright_context_specs"):
-            specs = self.playwright_context_specs
-        elif hasattr(self, "playwright_context_names"):
-            specs = tuple((name, None) for name in self.playwright_context_names)
-        else:
-            specs = (("tajan", None),)
-            self.playwright_context_specs = specs
-
-        if os.getenv("TAJAN_PROXY_ROTATION", "").strip().lower() != "request":
-            return specs[0]
-
-        index = getattr(self, "_playwright_context_index", 0)
-        context_name, context_kwargs = specs[index % len(specs)]
-        self._playwright_context_index = index + 1
-        return context_name, context_kwargs
-
-    def catalog_playwright_meta(self, extra: dict | None = None) -> dict:
-        meta = self.playwright_meta(extra)
-        wait_ms = int(os.getenv("TAJAN_CATALOG_WAIT_MS", "2000"))
-        meta["playwright_page_methods"] = [
-            PageMethod("wait_for_timeout", wait_ms),
-        ]
-        return meta
-
-    def curl_cffi_detail_meta(self, extra: dict | None = None, referer: str | None = None) -> dict:
-        meta = {
-            "allow_offsite": True,
-            "curl_cffi": True,
-            "dont_retry": True,
-        }
-        if referer:
-            meta["curl_cffi_referer"] = referer
+    def page_meta(self, extra: dict | None = None) -> dict:
+        meta = {"allow_offsite": True}
         if extra:
             meta.update(extra)
         return meta

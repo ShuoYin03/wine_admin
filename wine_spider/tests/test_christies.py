@@ -24,70 +24,34 @@ HEADERS = {
     )
 }
 
-# November 2024 had a wine auction — reliable test month
-CALENDAR_URL = "https://www.christies.com/en/results?year=2024&filters=|category_14|&month=11"
+CALENDAR_URL = "https://www.christies.com/en/results/2024/11?category=14"
+from wine_spider.helpers.christies.results_parser import parse_results_cards
 
 
 class TestChristiesCalendarPage(unittest.TestCase):
-    """Verify the Christie's calendar page still embeds the expected JSON."""
 
     @classmethod
     def setUpClass(cls):
         cls.response = live_html(CALENDAR_URL, headers=HEADERS, timeout=20)
-        match = re.search(
-            r'window\.chrComponents\.calendar\s*=\s*({.*?});\s*\n',
-            cls.response.text,
-            re.DOTALL,
-        )
-        cls.calendar_match = match
-        cls.calendar_data = demjson3.decode(match.group(1)) if match else None
+        cls.cards = parse_results_cards(cls.response.text)
 
     def test_page_loads(self):
         self.assertGreater(len(self.response.body), 0)
 
-    def test_calendar_json_embedded(self):
-        self.assertIsNotNone(
-            self.calendar_match,
-            "Pattern 'window.chrComponents.calendar' not found in page — Christie's may have changed their JS structure",
-        )
+    def test_calendar_payload_found(self):
+        self.assertIsNotNone(self.cards, "No sale cards payload — Christie's may have changed the results page")
 
-    def test_calendar_has_events_key(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        self.assertIsInstance(events, list, "'data.events' should be a list")
-
-    def test_wine_events_have_required_fields(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        wine_events = [e for e in events if "category_14" in e.get("filter_ids", "")]
-        if not wine_events:
-            self.skipTest("No wine events found in this month — try a different month")
-
-        for event in wine_events[:3]:
-            self.assertIn("title_txt", event, "Event missing 'title_txt'")
-            self.assertIn("start_date", event, "Event missing 'start_date'")
-            self.assertIn("landing_url", event, "Event missing 'landing_url'")
-
-    def test_event_start_date_is_parseable(self):
-        if self.calendar_data is None:
-            self.skipTest("Calendar JSON not found")
-        events = self.calendar_data.get("data", {}).get("events", [])
-        wine_events = [e for e in events if "category_14" in e.get("filter_ids", "")]
-        if not wine_events:
-            self.skipTest("No wine events in this month")
-        for event in wine_events[:3]:
-            start = event.get("start_date")
-            if start:
-                parsed = datetime.fromisoformat(start)
-                self.assertIsNotNone(parsed)
+    def test_wine_sales_have_required_fields(self):
+        if not self.cards:
+            self.skipTest("No sale cards")
+        for card in self.cards[:3]:
+            for field in ("sale_id", "sale_number", "title", "start_date", "url"):
+                self.assertTrue(card[field], f"card missing {field}")
+            self.assertIsNotNone(datetime.fromisoformat(card["start_date"]))
 
 
 class TestChristiesAuctionPage(unittest.TestCase):
-    """Verify a Christie's auction page still contains the expected lot filter JSON."""
 
-    # Nov 2024 wine auction — uses window.chrComponents.lots (saved_lots type)
     AUCTION_URL = (
         "https://www.christies.com/en/auction/"
         "finest-and-rarest-wines-featuring-tignanello-s-50th-anniversary-collection"
@@ -127,7 +91,6 @@ class TestChristiesAuctionPage(unittest.TestCase):
     def test_components_has_filters(self):
         if self.components_data is None:
             self.skipTest("chrComponents JSON not parseable")
-        # Depending on the page type, filters are at different paths
         filters = (
             self.components_data.get("lots", {}).get("data", {}).get("filters", {}).get("groups", [])
             or self.components_data.get("data", {}).get("filters", {}).get("groups", [])
@@ -136,9 +99,7 @@ class TestChristiesAuctionPage(unittest.TestCase):
 
 
 class TestChristiesLotsAPI(unittest.TestCase):
-    """Verify the Christie's lots search API is accessible and returns expected structure."""
 
-    # Nov 2024 wine auction: sale_id=30286, sale_number=22688 (www.christies.com / saved_lots type)
     SALE_ID = 30286
     SALE_NUMBER = 22688
 
@@ -238,6 +199,44 @@ class TestChristiesLotIds(unittest.TestCase):
         self.assertEqual(lot["external_id"], "31303#24697_280563")
         self.assertEqual(detail["lot_id"], "31303#24697_280563")
         self.assertEqual(lot["auction_id"], "31303#24697")
+
+    def test_lot_url_is_the_lot_page_not_the_api(self):
+        from wine_spider.spiders.christies import lot_page_url
+        self.assertEqual(
+            lot_page_url("https://www.christies.com/api/discoverywebsite/auctionpages/lotsearch?saleid=1",
+                         "https://www.christies.com/en/lot/lot-4908400?ldp_breadcrumb=back"),
+            "https://www.christies.com/en/lot/lot-4908400",
+        )
+        self.assertEqual(
+            lot_page_url("https://onlineonly.christies.com/sale/searchLots?saleid=3817",
+                         "/s/fine-rare-wines/mixed-chateau-lafite-rothschild-1/264085?ldp_breadcrumb=back"),
+            "https://onlineonly.christies.com/s/fine-rare-wines/mixed-chateau-lafite-rothschild-1/264085",
+        )
+        self.assertIsNone(lot_page_url("https://x/api", None))
+
+
+from wine_spider.spiders import christies as christies_module
+
+
+class TestChristiesWineCategory(unittest.TestCase):
+    def group(self, *labels):
+        return [{"title_txt": "Item Category", "filters": [
+            {"label_txt": l, "id": "CoaCategories{%s}" % l} for l in labels]}]
+
+    def test_wine_only_sale_needs_no_filter(self):
+        self.assertEqual(christies_module.wine_category_filter(self.group("Wine, Spirits & Cigars")), (None, False))
+
+    def test_sale_without_wine_category_is_skipped(self):
+        self.assertEqual(christies_module.wine_category_filter(self.group("Watches", "Clocks")), (None, True))
+
+    def test_mixed_sale_lists_only_wine_lots(self):
+        self.assertEqual(
+            christies_module.wine_category_filter(self.group("Drawings & Watercolors", "Wine, Spirits & Cigars")),
+            ("CoaCategories{Wine, Spirits & Cigars}", False),
+        )
+
+    def test_sale_without_item_category_is_kept(self):
+        self.assertEqual(christies_module.wine_category_filter([{"title_txt": "Date", "filters": []}]), (None, False))
 
 
 class TestChristiesFilterFlow(unittest.TestCase):
@@ -347,7 +346,7 @@ class TestChristiesFilterFlow(unittest.TestCase):
         response = self.make_filter_response(
             status=400,
             all_filters=["Producer{Yquem}"],
-            retry_count=2,
+            retry_count=christies_module.FILTER_RETRY_TIMES,
         )
 
         results = list(spider.parse_filters(response))
@@ -359,7 +358,7 @@ class TestChristiesFilterFlow(unittest.TestCase):
 
     def test_parse_filters_yields_lots_after_last_400_filter_response(self):
         spider = self.make_spider()
-        response = self.make_filter_response(status=400, all_filters=[], retry_count=2)
+        response = self.make_filter_response(status=400, all_filters=[], retry_count=christies_module.FILTER_RETRY_TIMES)
 
         results = list(spider.parse_filters(response))
 
@@ -369,3 +368,62 @@ class TestChristiesFilterFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_sold_date_falls_back_to_start_date_when_end_date_is_null():
+    from datetime import date
+    from wine_spider.spiders.christies import lot_closing_date
+    assert lot_closing_date({"start_date": "2007-05-03T00:00Z", "end_date": None}) == date(2007, 5, 3)
+    assert lot_closing_date({"start_date": "2020-01-01T00:00Z", "end_date": "2020-01-02T10:00:00Z"}) == date(2020, 1, 2)
+    assert lot_closing_date({}) is None
+
+
+def test_dozen_counts_as_twelve_bottles():
+    from wine_spider.helpers.christies.volume_parser import parse_qty_and_unit_from_secondary_title as parse
+
+    assert parse("1 dozen bottles per lot") == (9000, 12)
+    assert parse("2 dozen bottles per lot") == (18000, 24)
+    assert parse("6 magnums per lot") == (9000, 6)
+
+
+def test_online_only_volume_comes_from_description():
+    from wine_spider.spiders.christies import parse_lot_volume
+
+    lot = {
+        "title_secondary_txt": "Pauillac, 1er cru classé",
+        "description_txt": "<b>Château Mouton-Rothschild</b><br> <i>In original wooden case</i><br>\n6 magnums <I>per lot</I><BR>\n",
+    }
+    assert parse_lot_volume(lot) == (9000, 6)
+    assert parse_lot_volume({"title_secondary_txt": "12 bottles per lot"}) == (9000, 12)
+
+
+def test_online_only_volume_ignores_vintages_in_description():
+    from wine_spider.spiders.christies import parse_lot_volume
+
+    lot = {
+        "title_secondary_txt": "Pauillac, 1er cru classé",
+        "description_txt": "<b>Château Mouton-Rothschild</b> <br> <b>1997</b> (4)<br> <b>1995</b> (3)<br> <br> 7 bottles <i>per lot</i><br>",
+    }
+    assert parse_lot_volume(lot) == (5250, 7)
+
+
+def test_non_wine_lots_are_recognised():
+    from wine_spider.spiders.christies import has_item_category, looks_like_wine_lot
+
+    assert not looks_like_wine_lot({"title_primary_txt": "A MAHOGANY SIDE TABLE", "description_txt": "Second quarter 19th century"})
+    assert not looks_like_wine_lot({"title_primary_txt": "PIAGET, WHITE GOLD DIAMONDS RECTANGULAR"})
+    assert looks_like_wine_lot({"title_primary_txt": "The Macallan 25 Year Old", "description_txt": "Speyside single malt"})
+    assert looks_like_wine_lot({"title_primary_txt": "Le Saint-Emilion de Cheval Blanc 2003", "description_txt": "In original wooden cases"})
+    assert has_item_category([{"title_txt": "Item Category"}])
+    assert not has_item_category([{"title_txt": "Price"}])
+
+
+def test_quantity_phrasings():
+    from wine_spider.helpers.christies.volume_parser import parse_qty_and_unit_from_secondary_title as parse
+
+    assert parse("4x70 cl bottles per lot") == (2800, 4)
+    assert parse("Six 700ml bottles per lot") == (4200, 6)
+    assert parse("1x9L salmanazar per lot") == (9000, 1)
+    assert parse("Above12 bottles per lot") == (9000, 12)
+    assert parse("ten bottles per lot") == (7500, 10)
+    assert parse("magnum per lot") == (1500, 1)

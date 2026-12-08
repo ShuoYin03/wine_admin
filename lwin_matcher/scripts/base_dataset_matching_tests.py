@@ -14,7 +14,6 @@ from app.utils import serialize_for_json
 if (os.getcwd() == "E:\\Upwork\\WineAdmin\\lwin_matcher"):
     df = pd.read_excel("./scripts/base_matches_new.xlsx")
 else:
-    # df = pd.read_excel("./lwin_matcher/scripts/base_matches_new.xlsx")
     df = pd.read_excel("./app/scripts/base_matches_new.xlsx")
 
 def lwin_match_direct(payload: Dict[str, Any], external_id: str) -> Optional[Dict[str, Any]]:
@@ -68,16 +67,10 @@ with app.app_context():
     wrong = 0
     count = 1
     for index, row in df.iterrows():
-        #  and row.get("region") != "Burgundy"
         if row.get("region") != "Bordeaux":
             continue
-        # count -= 1
-        # if count < 0:
-        #     break
         if row.get("lot_name", "") == "Morey-St-Denis 1994, Domaine Dujac (1) Pommard 1996, Lupé-Cholet (1) Gevrey-Chambertin 1997, Lupé-Cholet (1) Cornas 2006, Thierry Allemand (1 magnum) Nuits-St-Georges 1er Cru, Les Porêts St-Georges 2010, Domaine Faiveley (1)":
             continue
-        # if row.get("lot_name", "") == "Domaine Arnoux Lachaux, Echezeaux - 2015":
-        #     continue
         if row.get("lot_name", "") == "ROUSSEAU Armand":
             continue
         if row.get("lot_name", "") == "Santenay Blanc Les Bras Jean Michel Guillon 2007":
@@ -91,11 +84,7 @@ with app.app_context():
             right += 1
             continue
 
-        # if not row.get("lot_name") == "Château La Serre--Vintage 2002 Saint-Emilion, grand cru classé":
-        #     continue
 
-        # if not row.get("lot_name") == "Glenlivet 12 Year Old All Malt Scotch":
-        #     continue
         payload = {
             "wine_name": row.get("lot_name", "") or "",
             "lot_producer": row.get("lot_producer", "") or "",
@@ -114,7 +103,7 @@ with app.app_context():
         if isinstance(row_lwin_code, float):
             if row_lwin_code.is_integer():
                 row_lwin_code = int(row_lwin_code)
-            if row_lwin_code != row_lwin_code:  # NaN check
+            if row_lwin_code != row_lwin_code:
                 row_lwin_code = None
         
         if isinstance(row_lwin_code, str):
@@ -123,39 +112,10 @@ with app.app_context():
             except ValueError:
                 row_lwin_code = None
         
-        # print(match_result.get("lwin_code"), type(match_result.get("lwin_code")))
-        # print(row.get("Corrected LWIN", None), type(row.get("Corrected LWIN", None)))
-        # print(row.get("Correct Match?"))
-        # print(row_lwin_code, type(row_lwin_code))
-        # input()
         if match_result and match_result.get("lwin_code") == row.get("Corrected LWIN", None):
             right += 1
-            # print("Lot Name:", row.get("lot_name", ""))
-            # print("Lot Producer:", row.get("lot_producer", ""))
-            # print("Lot Sub Region:", row.get("sub_region", ""))
-            # print("Lot LWIN Code:", row.get("lwin_code"))
-            # print("Lot Matched Wine:", row.get("matched_display_name"))
-            # print("Lot Matched Producer Name:", row.get("matched_producer_name"))
-            # print("New Match LWIN Code:", match_result.get("lwin_code"))
-            # print("New Match Score:", match_result.get("match_score"))
-            # print("New Match Item:", match_result.get("match_item"))
-            # print("Correct Match?", row.get("Correct Match?"))
-            # print("Corrected LWIN", row.get("Corrected LWIN"))
-            # print()
         elif match_result and match_result.get("lwin_code") == row_lwin_code and row.get("Correct Match?") == "Y":
             right += 1
-            # print("Lot Name:", row.get("lot_name", ""))
-            # print("Lot Producer:", row.get("lot_producer", ""))
-            # print("Lot Sub Region:", row.get("sub_region", ""))
-            # print("Lot LWIN Code:", row.get("lwin_code"))
-            # print("Lot Matched Wine:", row.get("matched_display_name"))
-            # print("Lot Matched Producer Name:", row.get("matched_producer_name"))
-            # print("New Match LWIN Code:", match_result.get("lwin_code"))
-            # print("New Match Score:", match_result.get("match_score"))
-            # print("New Match Item:", match_result.get("match_item"))
-            # print("Correct Match?", row.get("Correct Match?"))
-            # print("Corrected LWIN", row.get("Corrected LWIN"))
-            # print()
         elif row.get("lot_name", "") == "Château Cheval-Blanc--Vintage 1982" and match_result.get("lwin_code") == 3007305:
             right += 1
         elif row.get("lot_name", "") == "Château Cheval-Blanc--Vintage 1995" and match_result.get("lwin_code") == 3007305:
@@ -182,9 +142,7 @@ with app.app_context():
             print()
 
             wrong += 1
-            # break
 
     print(f"Right: {right}, Wrong: {wrong}")
-
 
 

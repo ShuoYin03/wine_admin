@@ -1,3 +1,4 @@
+from wine_spider.services.steinfels_client import category_regions
 import os
 import scrapy
 from shared.database.auctions_client import AuctionsClient
@@ -14,12 +15,11 @@ class SteinfelsSpider(BaseAuctionSpider):
     custom_settings = BaseAuctionSpider.build_custom_settings(
         "steinfels.log",
         extra={
-            # "JOBDIR": "wine_spider/crawl_state/steinfels",
         },
     )
 
     custom_headers = {
-        "x-api-version": "1.15",
+        "X-API-Version": "2.3",
     }
 
     def __init__(self, *args, **kwargs):
@@ -54,13 +54,26 @@ class SteinfelsSpider(BaseAuctionSpider):
             yield auction
 
             yield scrapy.Request(
-                url=self.steinfels_client.get_lot_api_url(auction['url'].split('=')[-1]),
+                url=self.steinfels_client.get_category_api_url(auction['url'].split('=')[-1]),
                 headers=self.custom_headers,
-                callback=self.parse_lots,
+                callback=self.parse_categories,
                 meta={
-                    'auction_catalog_id': auction_catalog_id
+                    'auction_catalog_id': auction_catalog_id,
+                    'lot_catalog_id': auction['url'].split('=')[-1],
                 }
             )
+
+    def parse_categories(self, response):
+        auction_catalog_id = response.meta.get('auction_catalog_id')
+        yield scrapy.Request(
+            url=self.steinfels_client.get_lot_api_url(response.meta.get('lot_catalog_id')),
+            headers=self.custom_headers,
+            callback=self.parse_lots,
+            meta={
+                'auction_catalog_id': auction_catalog_id,
+                'regions': category_regions(response.json()),
+            }
+        )
 
     def parse_lots(self, response):
         auction_catalog_id = response.meta.get('auction_catalog_id')
@@ -69,7 +82,8 @@ class SteinfelsSpider(BaseAuctionSpider):
         results = self.steinfels_client.parse_lot_api_response(
             response=response.json(),
             auction_catalog_id=auction_catalog_id,
-            url=response.url
+            url=response.url,
+            regions=response.meta.get('regions'),
         )
 
         for result in results:
@@ -85,6 +99,7 @@ class SteinfelsSpider(BaseAuctionSpider):
                 callback=self.parse_lots,
                 meta={
                     'auction_catalog_id': auction_catalog_id,
+                    'regions': response.meta.get('regions'),
                     'page': current_page + 1
                 }
             )

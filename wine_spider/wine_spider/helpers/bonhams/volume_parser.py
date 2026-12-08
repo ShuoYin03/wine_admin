@@ -80,7 +80,6 @@ def extract_all_volume_units(text):
             results.append((quantity, f"{number_part} {unit}"))
             continue
 
-        # 匹配 3 x magnums
         match_quantity_unit = re.search(
             rf'\b(\d+)\s*[x×]\s*({unit_pattern})\b',
             content, flags=re.IGNORECASE
@@ -91,7 +90,6 @@ def extract_all_volume_units(text):
             results.append((quantity, unit_format))
             continue
 
-        # 匹配 6 bottles
         match_counted_unit = re.search(
             rf'\b(\d+)\s+({unit_pattern})\b',
             content, flags=re.IGNORECASE
